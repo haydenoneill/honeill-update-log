@@ -22,20 +22,23 @@ final class Honeill_Update_Log_Telemetry
     const OPTION_ID = 'honeill_update_log_install_id';    // random UUID, created on opt-in
     const CRON = 'honeill_update_log_telemetry_send';
     const ACTION = 'honeill_update_log_telemetry';
+    const USER_LATER = 'honeill_update_log_telemetry_later'; // user meta: when "dismiss" was clicked
+    const LATER_PERIOD = 90 * DAY_IN_SECONDS;
 
     /** @var string */
     private static $version = '';
-    /** @var string Admin screen IDs where the one-time question may appear. */
+    /** @var string[] Admin screen IDs where the one-time question may appear (the plugin's own pages only). */
     private static $screens = array();
 
     public static function boot(string $plugin_file, string $version, array $own_screens): void
     {
         self::$version = $version;
-        self::$screens = array_merge(array('dashboard', 'plugins'), $own_screens);
+        self::$screens = $own_screens;
 
         add_action(self::CRON, array(__CLASS__, 'send'));
         add_action('admin_init', array(__CLASS__, 'sync_schedule'));
         add_action('admin_notices', array(__CLASS__, 'notice'));
+        add_action('admin_enqueue_scripts', array(__CLASS__, 'enqueue'));
         add_action('admin_post_' . self::ACTION, array(__CLASS__, 'handle'));
         register_deactivation_hook($plugin_file, array(__CLASS__, 'unschedule'));
     }
@@ -61,10 +64,14 @@ final class Honeill_Update_Log_Telemetry
         wp_clear_scheduled_hook(self::CRON);
     }
 
-    /** The one-time question: only for administrators, only on a few screens, until answered or dismissed. */
+    /** The one-time question: only for administrators, only on the plugin's own pages, until answered or dismissed. */
     public static function notice(): void
     {
         if (get_option(self::OPTION, '') !== '' || !current_user_can('manage_options')) {
+            return;
+        }
+        $later = (int) get_user_meta(get_current_user_id(), self::USER_LATER, true);
+        if ($later && time() - $later < self::LATER_PERIOD) {
             return;
         }
         $screen = function_exists('get_current_screen') ? get_current_screen() : null;
@@ -72,13 +79,28 @@ final class Honeill_Update_Log_Telemetry
             return;
         }
 
-        echo '<div class="notice notice-info"><p><strong>' . esc_html__('Help improve Honeill Update Log?', 'honeill-update-log') . '</strong> ';
+        echo '<div class="notice notice-info is-dismissible" data-honeill-telemetry="1" data-action="' . esc_attr(self::ACTION) . '" data-nonce="' . esc_attr(wp_create_nonce(self::ACTION)) . '" data-url="' . esc_url(admin_url('admin-post.php')) . '"><p><strong>' . esc_html__('Help improve Honeill Update Log?', 'honeill-update-log') . '</strong> ';
         echo esc_html__('Allow it to send basic, non-personal site information to its author once a week: your site address, WordPress, PHP and database versions, language, theme, web server, memory limit, and how many users, posts, pages and media items the site has. No content or personal data is sent. You can turn this off at any time in the plugin settings, and your data is then deleted.', 'honeill-update-log');
         echo ' <a href="' . esc_url(self::PRIVACY_URL) . '" target="_blank" rel="noopener">' . esc_html__('What is sent and why', 'honeill-update-log') . '</a></p><p>';
         self::button('yes', __('Allow', 'honeill-update-log'), 'button-primary');
         echo ' ';
         self::button('no', __('No thanks', 'honeill-update-log'), 'button-secondary');
         echo '</p></div>';
+    }
+
+    /**
+     * Dismissing the question (the notice's X) hides it for this user for 90 days without answering.
+     * The script is inline and only loaded while the question can show.
+     */
+    public static function enqueue(string $hook): void
+    {
+        if (!in_array($hook, self::$screens, true) || get_option(self::OPTION, '') !== '') {
+            return;
+        }
+        $handle = self::SLUG . '-telemetry';
+        wp_register_script($handle, '', array(), self::$version, true);
+        wp_enqueue_script($handle);
+        wp_add_inline_script($handle, "document.addEventListener('click',function(e){var b=e.target.closest&&e.target.closest('.notice-dismiss'),n=b&&b.closest('[data-honeill-telemetry]');if(!n||!window.fetch){return;}var d=new FormData();d.append('action',n.getAttribute('data-action'));d.append('_wpnonce',n.getAttribute('data-nonce'));d.append('choice','later');fetch(n.getAttribute('data-url'),{method:'POST',body:d,credentials:'same-origin',headers:{Accept:'application/json'}});});");
     }
 
     /** The same choice on the plugin's own settings screen, so it can be changed later. */
@@ -112,9 +134,15 @@ final class Honeill_Update_Log_Telemetry
         check_admin_referer(self::ACTION);
 
         // phpcs:ignore WordPress.Security.NonceVerification.Missing -- verified by check_admin_referer() above.
-        $choice = isset($_POST['choice']) && sanitize_key(wp_unslash($_POST['choice'])) === 'yes' ? 'yes' : 'no';
+        $choice = isset($_POST['choice']) ? sanitize_key(wp_unslash($_POST['choice'])) : 'no';
 
-        if ($choice === 'yes') {
+        if ($choice === 'later') {
+            // Dismissed without answering: hide the question for this user for a while, change nothing else.
+            update_user_meta(get_current_user_id(), self::USER_LATER, time());
+            if (wp_doing_ajax() || self::wants_json()) {
+                wp_send_json_success();
+            }
+        } elseif ($choice === 'yes') {
             if (!preg_match('/^[0-9a-f-]{36}$/', (string) get_option(self::OPTION_ID, ''))) {
                 update_option(self::OPTION_ID, wp_generate_uuid4(), false);
             }
@@ -134,6 +162,11 @@ final class Honeill_Update_Log_Telemetry
         $back = wp_get_referer();
         wp_safe_redirect($back ? $back : admin_url());
         exit;
+    }
+
+    private static function wants_json(): bool
+    {
+        return isset($_SERVER['HTTP_ACCEPT']) && strpos(sanitize_text_field(wp_unslash($_SERVER['HTTP_ACCEPT'])), 'application/json') !== false;
     }
 
     /** @return array<string,mixed> */

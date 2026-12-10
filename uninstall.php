@@ -29,6 +29,9 @@ function honeill_update_log_uninstall_site()
     delete_option('honeill_update_log_versions');
     delete_option('honeill_update_log_telemetry');
     delete_option('honeill_update_log_install_id');
+    delete_option('honeill_update_log_retention_days');
+    delete_option('honeill_update_log_max_rows');
+    delete_metadata('user', 0, 'honeill_update_log_telemetry_later', '', true);
     wp_clear_scheduled_hook('honeill_update_log_prune');
     wp_clear_scheduled_hook('honeill_update_log_telemetry_send');
 }
