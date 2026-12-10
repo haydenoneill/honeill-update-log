@@ -1,13 +1,13 @@
 <?php
 /**
  * Plugin Name: Honeill Update Log
- * Description: Know exactly what changed and when. Logs every plugin install, update, activation, deactivation and deletion — with who did it, the from/to version, and whether it worked — all viewable and exportable under Tools.
- * Version: 1.2.1
+ * Description: Know exactly what changed and when. Logs every plugin and theme install, update, activation, deactivation and deletion, and WordPress core updates — with who did it, the from/to version, and whether it worked — all viewable, filterable and exportable under Tools.
+ * Version: 1.3.0
  * Author: Hayden O'Neill
  * License: GPLv2 or later
  * License URI: https://www.gnu.org/licenses/gpl-2.0.html
  * Text Domain: honeill-update-log
- * Requires at least: 5.6
+ * Requires at least: 5.8
  * Requires PHP: 7.4
  *
  * Honeill Update Log is free software: you can redistribute it and/or modify it under the terms of
@@ -20,29 +20,38 @@ if (!defined('ABSPATH')) {
 
 final class Honeill_Update_Log
 {
+    const VERSION        = '1.3.0';
     const TABLE          = 'honeill_update_log';
     const OPT_DB_VERSION = 'honeill_update_log_db_version';
     const OPT_SNAPSHOT   = 'honeill_update_log_versions';
+    const OPT_RETENTION  = 'honeill_update_log_retention_days';
+    const OPT_MAX_ROWS   = 'honeill_update_log_max_rows';
     const CRON_PRUNE     = 'honeill_update_log_prune';
-    const DB_VERSION     = '2';
+    const DB_VERSION     = '3';
     const RETENTION_DAYS = 365;
     const MAX_ROWS       = 5000;
     const PER_PAGE       = 50;
+    const PAGE           = 'honeill-update-log';
 
-    /** @var array<string,string> plugin file => version captured just before an update */
+    /** @var array<string,string> "type:item" => version captured just before an update */
     private static $pre = array();
 
-    /** @var array<string,bool> plugin file => whether its package installed without error */
+    /** @var array<string,bool> "type:item" => whether its package installed without error */
     private static $results = array();
 
-    /** @var array<string,array<string,string>> plugin folder => (file => version) present before an install/upload overwrote it */
+    /** @var array<string,array<string,string>> "type:folder" => (item => version) present before an install/upload overwrote it */
     private static $pre_install = array();
 
-    /** @var array<string,array<string,string>> plugin file => name/version captured just before deletion */
+    /** @var array<string,array<string,string>> "type:item" => name/version captured just before deletion */
     private static $pre_delete = array();
+
+    /** @var string WordPress version when this request started (the "from" of a core update). */
+    private static $core_from = '';
 
     public static function boot(): void
     {
+        self::$core_from = (string) get_bloginfo('version');
+
         add_filter('upgrader_pre_install', array(__CLASS__, 'capture_pre'), 10, 2);
         add_filter('upgrader_source_selection', array(__CLASS__, 'capture_pre_install'), 10, 4);
         add_filter('upgrader_install_package_result', array(__CLASS__, 'capture_result'), 10, 2);
@@ -51,12 +60,28 @@ final class Honeill_Update_Log
         add_action('deactivated_plugin', array(__CLASS__, 'on_deactivate'), 10, 2);
         add_action('delete_plugin', array(__CLASS__, 'capture_pre_delete'));
         add_action('deleted_plugin', array(__CLASS__, 'on_delete'), 10, 2);
+        add_action('switch_theme', array(__CLASS__, 'on_switch_theme'), 10, 3);
+        add_action('delete_theme', array(__CLASS__, 'capture_pre_delete_theme'));
+        add_action('deleted_theme', array(__CLASS__, 'on_delete_theme'), 10, 2);
+        add_action('_core_updated_successfully', array(__CLASS__, 'on_core_updated'));
+        add_action('automatic_updates_complete', array(__CLASS__, 'on_automatic_updates'));
 
         add_action('admin_init', array(__CLASS__, 'admin_init'));
         add_action('admin_menu', array(__CLASS__, 'menu'));
+        add_action('network_admin_menu', array(__CLASS__, 'network_menu'));
+        add_action('admin_enqueue_scripts', array(__CLASS__, 'enqueue'));
+        add_action('wp_dashboard_setup', array(__CLASS__, 'dashboard_widget'));
         add_action('admin_post_honeill_update_log_export', array(__CLASS__, 'export'));
         add_action('admin_post_honeill_update_log_clear', array(__CLASS__, 'clear'));
+        add_action('admin_post_honeill_update_log_settings', array(__CLASS__, 'save_settings'));
         add_action(self::CRON_PRUNE, array(__CLASS__, 'prune'));
+
+        add_filter('wp_privacy_personal_data_exporters', array(__CLASS__, 'register_exporter'));
+        add_filter('wp_privacy_personal_data_erasers', array(__CLASS__, 'register_eraser'));
+
+        if (defined('WP_CLI') && WP_CLI) {
+            WP_CLI::add_command('honeill-update-log', 'Honeill_Update_Log_CLI');
+        }
     }
 
     /* -----------------------------------------------------------------------
@@ -73,15 +98,12 @@ final class Honeill_Update_Log
 
     public static function deactivate(): void
     {
-        $timestamp = wp_next_scheduled(self::CRON_PRUNE);
-        if ($timestamp) {
-            wp_unschedule_event($timestamp, self::CRON_PRUNE);
-        }
+        wp_clear_scheduled_hook(self::CRON_PRUNE);
     }
 
     public static function admin_init(): void
     {
-        // Self-heal if the table is missing (e.g. plugin updated without re-activation).
+        // Self-heal if the table is missing or older (e.g. plugin updated without re-activation).
         if (get_option(self::OPT_DB_VERSION) !== self::DB_VERSION) {
             self::create_table();
             // The pre-1.1.1 per-request plugin snapshot is no longer used.
@@ -90,6 +112,7 @@ final class Honeill_Update_Log
         if (!wp_next_scheduled(self::CRON_PRUNE)) {
             wp_schedule_event(time() + DAY_IN_SECONDS, 'daily', self::CRON_PRUNE);
         }
+        self::privacy_policy_content();
     }
 
     private static function table(): string
@@ -120,15 +143,27 @@ final class Honeill_Update_Log
             user_name varchar(191) NOT NULL DEFAULT '',
             PRIMARY KEY  (id),
             KEY logged_at (logged_at),
-            KEY event (event)
+            KEY event (event),
+            KEY item_type (item_type),
+            KEY user_id (user_id)
         ) {$charset};";
 
         dbDelta($sql);
         update_option(self::OPT_DB_VERSION, self::DB_VERSION, false);
     }
 
+    private static function retention_days(): int
+    {
+        return max(30, min(3650, (int) get_option(self::OPT_RETENTION, self::RETENTION_DAYS)));
+    }
+
+    private static function max_rows(): int
+    {
+        return max(500, min(100000, (int) get_option(self::OPT_MAX_ROWS, self::MAX_ROWS)));
+    }
+
     /* -----------------------------------------------------------------------
-     * Plugin metadata helpers
+     * Plugin and theme metadata helpers
      * --------------------------------------------------------------------- */
 
     /** @return array|null header data for one plugin file, or null if it's gone */
@@ -145,31 +180,70 @@ final class Honeill_Update_Log
         return !empty($data['Name']) ? $data : null;
     }
 
-    /** Plugin files referenced by an upgrader $hook_extra (bulk 'plugins' or single 'plugin'). */
-    private static function extract_plugins(array $hook_extra): array
+    /** @return array{Name:string,Version:string}|null for one theme stylesheet (folder), or null if it's gone */
+    private static function theme_data(string $stylesheet): ?array
     {
-        if (!empty($hook_extra['plugins']) && is_array($hook_extra['plugins'])) {
-            return array_values($hook_extra['plugins']);
+        if ($stylesheet === '') {
+            return null;
         }
-        if (!empty($hook_extra['plugin'])) {
-            return array((string) $hook_extra['plugin']);
+        $theme = wp_get_theme($stylesheet);
+        if (!$theme->exists()) {
+            return null;
+        }
+        return array('Name' => (string) $theme->get('Name'), 'Version' => (string) $theme->get('Version'));
+    }
+
+    /** @return array|null header data for a plugin file or theme stylesheet */
+    private static function item_data(string $type, string $item): ?array
+    {
+        return $type === 'theme' ? self::theme_data($item) : self::plugin_data($item);
+    }
+
+    /** Plugin files or theme stylesheets referenced by an upgrader $hook_extra (bulk or single). */
+    public static function extract_items(array $hook_extra, string $type): array
+    {
+        $plural = $type . 's';
+        if (!empty($hook_extra[$plural]) && is_array($hook_extra[$plural])) {
+            return array_values(array_map('strval', $hook_extra[$plural]));
+        }
+        if (!empty($hook_extra[$type])) {
+            return array((string) $hook_extra[$type]);
         }
         return array();
+    }
+
+    /** Which kind of item an upgrader $hook_extra is about: 'plugin', 'theme', or '' for anything else. */
+    public static function hook_type(array $hook_extra): string
+    {
+        $type = (string) ($hook_extra['type'] ?? '');
+        if ($type === 'plugin' || $type === 'theme') {
+            return $type;
+        }
+        // Bulk updates pass only the item, not the type.
+        if (isset($hook_extra['plugin'])) {
+            return 'plugin';
+        }
+        if (isset($hook_extra['theme'])) {
+            return 'theme';
+        }
+        return '';
     }
 
     /* -----------------------------------------------------------------------
      * Event capture
      * --------------------------------------------------------------------- */
 
-    /** Filter: record each plugin's version BEFORE it is overwritten by an update. Must return $response. */
+    /** Filter: record each item's version BEFORE it is overwritten by an update. Must return $response. */
     public static function capture_pre($response, $hook_extra)
     {
-        // Single and automatic updates pass type=plugin; bulk updates pass only the plugin file.
-        if (is_array($hook_extra) && (isset($hook_extra['plugin']) || ($hook_extra['type'] ?? '') === 'plugin')) {
-            foreach (self::extract_plugins($hook_extra) as $file) {
-                $data = self::plugin_data($file);
-                if ($data) {
-                    self::$pre[$file] = isset($data['Version']) ? (string) $data['Version'] : '';
+        if (is_array($hook_extra)) {
+            $type = self::hook_type($hook_extra);
+            if ($type !== '') {
+                foreach (self::extract_items($hook_extra, $type) as $item) {
+                    $data = self::item_data($type, $item);
+                    if ($data) {
+                        self::$pre[$type . ':' . $item] = isset($data['Version']) ? (string) $data['Version'] : '';
+                    }
                 }
             }
         }
@@ -177,62 +251,82 @@ final class Honeill_Update_Log
     }
 
     /**
-     * Filter: before an install (or an uploaded ZIP replacing an existing plugin) is copied into
-     * place, note whatever already lives in the destination folder, so a replacement is logged as
-     * an update with the version it came from. Must return $source.
+     * Filter: before an install (or an uploaded ZIP replacing an existing plugin or theme) is copied
+     * into place, note whatever already lives in the destination folder, so a replacement is logged
+     * as an update with the version it came from. Must return $source.
      */
     public static function capture_pre_install($source, $remote_source = '', $upgrader = null, $hook_extra = array())
     {
-        if (is_array($hook_extra) && ($hook_extra['type'] ?? '') === 'plugin' && ($hook_extra['action'] ?? '') === 'install' && is_string($source)) {
-            $folder = basename(untrailingslashit($source));
-            if ($folder !== '' && $folder !== '.' && is_dir(WP_PLUGIN_DIR . '/' . $folder)) {
-                if (!function_exists('get_plugins')) {
-                    require_once ABSPATH . 'wp-admin/includes/plugin.php';
-                }
-                $existing = array();
-                foreach (get_plugins('/' . $folder) as $file => $data) {
-                    $existing[$folder . '/' . $file] = isset($data['Version']) ? (string) $data['Version'] : '';
-                }
-                self::$pre_install[$folder] = $existing;
+        if (!is_array($hook_extra) || ($hook_extra['action'] ?? '') !== 'install' || !is_string($source)) {
+            return $source;
+        }
+        $type   = (string) ($hook_extra['type'] ?? '');
+        $folder = basename(untrailingslashit($source));
+        if ($folder === '' || $folder === '.') {
+            return $source;
+        }
+
+        if ($type === 'plugin' && is_dir(WP_PLUGIN_DIR . '/' . $folder)) {
+            if (!function_exists('get_plugins')) {
+                require_once ABSPATH . 'wp-admin/includes/plugin.php';
+            }
+            $existing = array();
+            foreach (get_plugins('/' . $folder) as $file => $data) {
+                $existing[$folder . '/' . $file] = isset($data['Version']) ? (string) $data['Version'] : '';
+            }
+            self::$pre_install['plugin:' . $folder] = $existing;
+        } elseif ($type === 'theme') {
+            $data = self::theme_data($folder);
+            if ($data) {
+                self::$pre_install['theme:' . $folder] = array($folder => $data['Version']);
             }
         }
         return $source;
     }
 
-    /** Filter: remember whether each plugin package installed cleanly (per plugin, so bulk updates are accurate). */
+    /** Filter: remember whether each package installed cleanly (per item, so bulk updates are accurate). */
     public static function capture_result($result, $hook_extra)
     {
-        if (is_array($hook_extra) && !empty($hook_extra['plugin'])) {
-            self::$results[(string) $hook_extra['plugin']] = !is_wp_error($result);
+        if (is_array($hook_extra)) {
+            foreach (array('plugin', 'theme') as $type) {
+                if (!empty($hook_extra[$type])) {
+                    self::$results[$type . ':' . (string) $hook_extra[$type]] = !is_wp_error($result);
+                }
+            }
         }
         return $result;
     }
 
     public static function on_upgrade($upgrader, $hook_extra): void
     {
-        if (!is_array($hook_extra) || ($hook_extra['type'] ?? '') !== 'plugin') {
+        if (!is_array($hook_extra)) {
             return;
+        }
+        $type = (string) ($hook_extra['type'] ?? '');
+        if ($type !== 'plugin' && $type !== 'theme') {
+            return; // core is logged by on_core_updated(); translations aren't logged
         }
 
         if (($hook_extra['action'] ?? '') === 'install') {
-            self::on_install($upgrader);
+            self::on_install($upgrader, $type);
             return;
         }
 
-        $files = self::extract_plugins($hook_extra);
+        $items  = self::extract_items($hook_extra, $type);
         $result = isset($upgrader->result) ? $upgrader->result : null;
 
-        foreach ($files as $file) {
-            $data = self::plugin_data($file);
+        foreach ($items as $item) {
+            $key  = $type . ':' . $item;
+            $data = self::item_data($type, $item);
             $to   = $data && isset($data['Version']) ? (string) $data['Version'] : '';
-            $name = $data && !empty($data['Name']) ? (string) $data['Name'] : self::display_name($file);
-            $from = self::$pre[$file] ?? '';
+            $name = $data && !empty($data['Name']) ? (string) $data['Name'] : self::display_name($item);
+            $from = self::$pre[$key] ?? '';
 
-            if (isset(self::$results[$file])) {
-                $ok = self::$results[$file] && $to !== '';
-            } elseif (isset(self::$pre[$file])) {
-                // WordPress < 5.7 reports no per-plugin result: a readable version means the files landed.
-                $ok = ($to !== '') && !(is_wp_error($result) && count($files) === 1);
+            if (isset(self::$results[$key])) {
+                $ok = self::$results[$key] && $to !== '';
+            } elseif (isset(self::$pre[$key])) {
+                // No per-item result reported: a readable version means the files landed.
+                $ok = ($to !== '') && !(is_wp_error($result) && count($items) === 1);
             } else {
                 // The package never reached the install step (download or unpack failed).
                 $ok = false;
@@ -240,54 +334,58 @@ final class Honeill_Update_Log
 
             // A failed update leaves (or restores) the old files: log the version still installed as
             // "from", and no "to".
-            self::insert('update', $name, $file, $ok ? $from : ($from !== '' ? $from : $to), $ok ? $to : '', $ok);
+            self::insert('update', $type, $name, $item, $ok ? $from : ($from !== '' ? $from : $to), $ok ? $to : '', $ok);
         }
     }
 
-    /** An install, or an uploaded ZIP that replaced an existing plugin (logged as an update). */
-    private static function on_install($upgrader): void
+    /** An install, or an uploaded ZIP that replaced an existing plugin or theme (logged as an update). */
+    private static function on_install($upgrader, string $type): void
     {
-        $file = '';
-        if (is_object($upgrader) && method_exists($upgrader, 'plugin_info')) {
-            $file = (string) $upgrader->plugin_info();
+        $item = '';
+        if ($type === 'plugin' && is_object($upgrader) && method_exists($upgrader, 'plugin_info')) {
+            $item = (string) $upgrader->plugin_info();
+        } elseif ($type === 'theme' && is_object($upgrader) && method_exists($upgrader, 'theme_info')) {
+            $theme = $upgrader->theme_info();
+            $item  = $theme instanceof WP_Theme ? (string) $theme->get_stylesheet() : '';
         }
 
         $skin_result = (is_object($upgrader) && isset($upgrader->skin->result)) ? $upgrader->skin->result : null;
-        $failed = is_wp_error($skin_result) || $file === '';
+        $failed      = is_wp_error($skin_result) || $item === '';
 
-        if ($file === '') {
+        if ($item === '') {
             // Nothing landed. Name the package if WordPress read its header before failing.
-            $new = (is_object($upgrader) && !empty($upgrader->new_plugin_data) && is_array($upgrader->new_plugin_data)) ? $upgrader->new_plugin_data : array();
+            $field = $type === 'theme' ? 'new_theme_data' : 'new_plugin_data';
+            $new   = (is_object($upgrader) && !empty($upgrader->$field) && is_array($upgrader->$field)) ? $upgrader->$field : array();
             if (!empty($new['Name'])) {
-                self::insert('install', (string) $new['Name'], '', '', '', false);
+                self::insert('install', $type, (string) $new['Name'], '', '', '', false);
             }
             return;
         }
 
-        $folder   = strpos($file, '/') !== false ? strstr($file, '/', true) : '';
-        $existing = ($folder !== '' && isset(self::$pre_install[$folder])) ? self::$pre_install[$folder] : array();
-        $data     = self::plugin_data($file);
-        $name     = $data && !empty($data['Name']) ? (string) $data['Name'] : self::display_name($file);
+        $folder   = $type === 'theme' ? $item : (strpos($item, '/') !== false ? strstr($item, '/', true) : '');
+        $existing = ($folder !== '' && isset(self::$pre_install[$type . ':' . $folder])) ? self::$pre_install[$type . ':' . $folder] : array();
+        $data     = self::item_data($type, $item);
+        $name     = $data && !empty($data['Name']) ? (string) $data['Name'] : self::display_name($item);
         $to       = $data && isset($data['Version']) ? (string) $data['Version'] : '';
         $ok       = !$failed && $to !== '';
 
-        if (array_key_exists($file, $existing)) {
-            self::insert('update', $name, $file, $existing[$file], $ok ? $to : '', $ok);
+        if (array_key_exists($item, $existing)) {
+            self::insert('update', $type, $name, $item, $existing[$item], $ok ? $to : '', $ok);
         } else {
-            self::insert('install', $name, $file, '', $to, $ok);
+            self::insert('install', $type, $name, $item, '', $to, $ok);
         }
     }
 
     public static function on_activate($plugin, $network_wide = false): void
     {
         $data = self::plugin_data((string) $plugin);
-        self::insert('activate', $data['Name'] ?? self::display_name($plugin), (string) $plugin, '', $data['Version'] ?? '', true);
+        self::insert('activate', 'plugin', $data['Name'] ?? self::display_name($plugin), (string) $plugin, '', $data['Version'] ?? '', true);
     }
 
     public static function on_deactivate($plugin, $network_wide = false): void
     {
         $data = self::plugin_data((string) $plugin);
-        self::insert('deactivate', $data['Name'] ?? self::display_name($plugin), (string) $plugin, '', $data['Version'] ?? '', true);
+        self::insert('deactivate', 'plugin', $data['Name'] ?? self::display_name($plugin), (string) $plugin, '', $data['Version'] ?? '', true);
     }
 
     /** Action: read name/version while the files still exist — they are gone by the time "deleted_plugin" fires. */
@@ -295,7 +393,7 @@ final class Honeill_Update_Log
     {
         $data = self::plugin_data((string) $plugin_file);
         if ($data) {
-            self::$pre_delete[(string) $plugin_file] = array(
+            self::$pre_delete['plugin:' . (string) $plugin_file] = array(
                 'name'    => (string) $data['Name'],
                 'version' => isset($data['Version']) ? (string) $data['Version'] : '',
             );
@@ -305,15 +403,55 @@ final class Honeill_Update_Log
     public static function on_delete($plugin_file, $deleted = true): void
     {
         $plugin_file = (string) $plugin_file;
-        $snap = self::$pre_delete[$plugin_file] ?? array();
-        self::insert(
-            'delete',
-            $snap['name'] ?? self::display_name($plugin_file),
-            $plugin_file,
-            '',
-            $snap['version'] ?? '',
-            (bool) $deleted
-        );
+        $snap        = self::$pre_delete['plugin:' . $plugin_file] ?? array();
+        self::insert('delete', 'plugin', $snap['name'] ?? self::display_name($plugin_file), $plugin_file, '', $snap['version'] ?? '', (bool) $deleted);
+    }
+
+    /** A theme switch is logged as the old theme deactivated and the new one activated. */
+    public static function on_switch_theme($new_name, $new_theme = null, $old_theme = null): void
+    {
+        if ($old_theme instanceof WP_Theme && $old_theme->exists()) {
+            self::insert('deactivate', 'theme', (string) $old_theme->get('Name'), (string) $old_theme->get_stylesheet(), '', (string) $old_theme->get('Version'), true);
+        }
+        if ($new_theme instanceof WP_Theme) {
+            self::insert('activate', 'theme', (string) $new_theme->get('Name'), (string) $new_theme->get_stylesheet(), '', (string) $new_theme->get('Version'), true);
+        }
+    }
+
+    public static function capture_pre_delete_theme($stylesheet): void
+    {
+        $data = self::theme_data((string) $stylesheet);
+        if ($data) {
+            self::$pre_delete['theme:' . (string) $stylesheet] = array('name' => $data['Name'], 'version' => $data['Version']);
+        }
+    }
+
+    public static function on_delete_theme($stylesheet, $deleted = true): void
+    {
+        $stylesheet = (string) $stylesheet;
+        $snap       = self::$pre_delete['theme:' . $stylesheet] ?? array();
+        self::insert('delete', 'theme', $snap['name'] ?? $stylesheet, $stylesheet, '', $snap['version'] ?? '', (bool) $deleted);
+    }
+
+    /** Core updates, manual or automatic. WordPress passes the new version. */
+    public static function on_core_updated($new_version): void
+    {
+        self::insert('update', 'core', 'WordPress', 'wordpress', self::$core_from, (string) $new_version, true);
+        self::$core_from = (string) $new_version;
+    }
+
+    /** Failed automatic core updates (successful ones are logged by on_core_updated()). */
+    public static function on_automatic_updates($results): void
+    {
+        if (empty($results['core']) || !is_array($results['core'])) {
+            return;
+        }
+        foreach ($results['core'] as $update) {
+            if (is_object($update) && isset($update->result) && is_wp_error($update->result)) {
+                $to = isset($update->item->current) ? (string) $update->item->current : '';
+                self::insert('update', 'core', 'WordPress', 'wordpress', self::$core_from, $to, false);
+            }
+        }
     }
 
     private static function display_name($file): string
@@ -324,27 +462,27 @@ final class Honeill_Update_Log
         return $parts[0] !== '' ? $parts[0] : $file;
     }
 
-    private static function insert(string $event, string $name, string $slug, string $from, string $to, bool $success): void
+    private static function insert(string $event, string $type, string $name, string $slug, string $from, string $to, bool $success): void
     {
         global $wpdb;
 
         $uid = get_current_user_id();
         if ($uid) {
-            $user = wp_get_current_user();
+            $user      = wp_get_current_user();
             $user_name = $user->display_name ? $user->display_name : $user->user_login;
         } else {
             $user_name = __('Auto-update / system', 'honeill-update-log');
         }
 
-        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- writing to this plugin's own audit table; not cacheable
         // Values longer than their column make $wpdb->insert() refuse the whole row, which would let
-        // a plugin with an over-long name or version slip past the log. Trim to fit instead.
+        // an item with an over-long name or version slip past the log. Trim to fit instead.
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- writing to this plugin's own audit table; not cacheable
         $wpdb->insert(
             self::table(),
             array(
                 'logged_at'    => current_time('mysql', true), // GMT
                 'event'        => $event,
-                'item_type'    => 'plugin',
+                'item_type'    => $type,
                 'item_name'    => self::fit($name !== '' ? $name : $slug, 191),
                 'item_slug'    => self::fit($slug, 191),
                 'version_from' => self::fit($from, 32),
@@ -357,50 +495,18 @@ final class Honeill_Update_Log
         );
     }
 
-    private static function fit(string $value, int $length): string
+    public static function fit(string $value, int $length): string
     {
         $value = wp_check_invalid_utf8($value, true);
         return mb_strlen($value) > $length ? mb_substr($value, 0, $length) : $value;
     }
 
     /* -----------------------------------------------------------------------
-     * Maintenance
+     * Querying (shared by the screen, the export, the widget and WP-CLI)
      * --------------------------------------------------------------------- */
 
-    public static function prune(): void
-    {
-        global $wpdb;
-        $table = self::table();
-
-        $cutoff = gmdate('Y-m-d H:i:s', time() - (self::RETENTION_DAYS * DAY_IN_SECONDS));
-        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- maintenance on this plugin's own table
-        $wpdb->query($wpdb->prepare("DELETE FROM {$table} WHERE logged_at < %s", $cutoff));
-
-        // Keep at most MAX_ROWS rows.
-        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- maintenance on this plugin's own table
-        $boundary = $wpdb->get_var($wpdb->prepare("SELECT id FROM {$table} ORDER BY id DESC LIMIT 1 OFFSET %d", self::MAX_ROWS));
-        if ($boundary) {
-            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- maintenance on this plugin's own table
-            $wpdb->query($wpdb->prepare("DELETE FROM {$table} WHERE id <= %d", (int) $boundary));
-        }
-    }
-
-    /* -----------------------------------------------------------------------
-     * Admin screen
-     * --------------------------------------------------------------------- */
-
-    public static function menu(): void
-    {
-        add_management_page(
-            __('Plugin Update Log', 'honeill-update-log'),
-            __('Honeill Update Log', 'honeill-update-log'),
-            'manage_options',
-            'honeill-update-log',
-            array(__CLASS__, 'render')
-        );
-    }
-
-    private static function events(): array
+    /** @return array<string,string> */
+    public static function events(): array
     {
         return array(
             'install'    => __('Installed', 'honeill-update-log'),
@@ -412,10 +518,296 @@ final class Honeill_Update_Log
         );
     }
 
+    /** @return array<string,string> */
+    public static function types(): array
+    {
+        return array(
+            'plugin' => __('Plugin', 'honeill-update-log'),
+            'theme'  => __('Theme', 'honeill-update-log'),
+            'core'   => __('WordPress', 'honeill-update-log'),
+        );
+    }
+
     /**
-     * Who may clear the log — deliberately stricter than viewing: super admins on multisite,
-     * administrators on single sites. Return false from this filter to disable clearing entirely,
-     * e.g. add_filter('honeill_update_log_can_clear', '__return_false');
+     * Clean a set of filters (from the request or WP-CLI). Unknown values are dropped.
+     *
+     * @param array<string,mixed> $raw
+     * @return array{event:string,type:string,user:int,from:string,to:string,search:string}
+     */
+    public static function clean_filters(array $raw): array
+    {
+        $date = static function ($value): string {
+            $value = is_string($value) ? trim($value) : '';
+            return preg_match('/^\d{4}-\d{2}-\d{2}$/', $value) ? $value : '';
+        };
+        $event = is_string($raw['event'] ?? null) ? sanitize_key($raw['event']) : '';
+        $type  = is_string($raw['type'] ?? null) ? sanitize_key($raw['type']) : '';
+
+        return array(
+            'event'  => array_key_exists($event, self::events()) ? $event : '',
+            'type'   => array_key_exists($type, self::types()) ? $type : '',
+            'user'   => isset($raw['user']) ? absint($raw['user']) : 0,
+            'from'   => $date($raw['from'] ?? ''),
+            'to'     => $date($raw['to'] ?? ''),
+            'search' => is_string($raw['search'] ?? null) ? mb_substr(sanitize_text_field($raw['search']), 0, 100) : '',
+        );
+    }
+
+    /**
+     * The WHERE clause and its values for a set of clean filters. Dates are the site's local
+     * dates, converted to the UTC the log is stored in.
+     *
+     * @param array{event:string,type:string,user:int,from:string,to:string,search:string} $filters
+     * @return array{0:string,1:array<int,string|int>}
+     */
+    public static function build_where(array $filters, string $like_search = ''): array
+    {
+        $where  = array('1=1');
+        $values = array();
+
+        if ($filters['event'] !== '') {
+            $where[]  = 'event = %s';
+            $values[] = $filters['event'];
+        }
+        if ($filters['type'] !== '') {
+            $where[]  = 'item_type = %s';
+            $values[] = $filters['type'];
+        }
+        if ($filters['user'] > 0) {
+            $where[]  = 'user_id = %d';
+            $values[] = $filters['user'];
+        }
+        if ($filters['from'] !== '') {
+            $where[]  = 'logged_at >= %s';
+            $values[] = get_gmt_from_date($filters['from'] . ' 00:00:00');
+        }
+        if ($filters['to'] !== '') {
+            $where[]  = 'logged_at <= %s';
+            $values[] = get_gmt_from_date($filters['to'] . ' 23:59:59');
+        }
+        if ($filters['search'] !== '' && $like_search !== '') {
+            $where[]  = '(item_name LIKE %s OR item_slug LIKE %s)';
+            $values[] = $like_search;
+            $values[] = $like_search;
+        }
+
+        return array(implode(' AND ', $where), $values);
+    }
+
+    /**
+     * @param array{event:string,type:string,user:int,from:string,to:string,search:string} $filters
+     * @return array{total:int,rows:array<int,object>}
+     */
+    public static function query(array $filters, int $limit, int $offset = 0): array
+    {
+        global $wpdb;
+        $table = self::table();
+        $like  = $filters['search'] !== '' ? '%' . $wpdb->esc_like($filters['search']) . '%' : '';
+        list($where, $values) = self::build_where($filters, $like);
+
+        // phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- own table; $where is built from fixed fragments by build_where() and every value is a placeholder.
+        $count_sql = "SELECT COUNT(*) FROM {$table} WHERE {$where}";
+        $total     = (int) $wpdb->get_var($values ? $wpdb->prepare($count_sql, $values) : $count_sql);
+        $rows      = $wpdb->get_results($wpdb->prepare("SELECT * FROM {$table} WHERE {$where} ORDER BY id DESC LIMIT %d OFFSET %d", array_merge($values, array($limit, $offset))));
+        // phpcs:enable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter
+
+        return array('total' => $total, 'rows' => is_array($rows) ? $rows : array());
+    }
+
+    /** "1.2.0 → 1.3.0", "1.3.0" or "—". */
+    public static function version_label(string $from, string $to): string
+    {
+        if ($from !== '' && $to !== '') {
+            return $from . ' → ' . $to;
+        }
+        if ($to !== '') {
+            return $to;
+        }
+        return $from !== '' ? $from : '—';
+    }
+
+    /* -----------------------------------------------------------------------
+     * Maintenance
+     * --------------------------------------------------------------------- */
+
+    public static function prune(): void
+    {
+        global $wpdb;
+        $table = self::table();
+
+        $cutoff = gmdate('Y-m-d H:i:s', time() - (self::retention_days() * DAY_IN_SECONDS));
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- maintenance on this plugin's own table
+        $wpdb->query($wpdb->prepare("DELETE FROM {$table} WHERE logged_at < %s", $cutoff));
+
+        // Keep at most the configured number of rows.
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- maintenance on this plugin's own table
+        $boundary = $wpdb->get_var($wpdb->prepare("SELECT id FROM {$table} ORDER BY id DESC LIMIT 1 OFFSET %d", self::max_rows()));
+        if ($boundary) {
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- maintenance on this plugin's own table
+            $wpdb->query($wpdb->prepare("DELETE FROM {$table} WHERE id <= %d", (int) $boundary));
+        }
+    }
+
+    /* -----------------------------------------------------------------------
+     * Privacy (UK GDPR / GDPR): policy text, export and erasure
+     * --------------------------------------------------------------------- */
+
+    private static function privacy_policy_content(): void
+    {
+        if (!function_exists('wp_add_privacy_policy_content')) {
+            return;
+        }
+        $content = '<p class="privacy-policy-tutorial">' . esc_html__('Honeill Update Log keeps an audit log of changes to plugins, themes and WordPress itself. It records the display name and user ID of the logged-in user who made each change. It records nothing about visitors.', 'honeill-update-log') . '</p>'
+            . '<p><strong class="privacy-policy-tutorial">' . esc_html__('Suggested text:', 'honeill-update-log') . ' </strong>'
+            /* translators: %d: number of days entries are kept. */
+            . esc_html(sprintf(__('If you have an account on this site and install, update, activate, deactivate or delete a plugin or theme, or update WordPress, we record your name, your user ID, what changed and when, so we can keep the site secure and work out what caused a problem. These records stay on this site and are deleted after %d days. You can ask for them to be exported, or for your name to be removed from them.', 'honeill-update-log'), self::retention_days())) . '</p>';
+        wp_add_privacy_policy_content(__('Honeill Update Log', 'honeill-update-log'), wp_kses_post($content));
+    }
+
+    public static function register_exporter(array $exporters): array
+    {
+        $exporters['honeill-update-log'] = array(
+            'exporter_friendly_name' => __('Plugin and theme change log', 'honeill-update-log'),
+            'callback'               => array(__CLASS__, 'export_personal_data'),
+        );
+        return $exporters;
+    }
+
+    public static function register_eraser(array $erasers): array
+    {
+        $erasers['honeill-update-log'] = array(
+            'eraser_friendly_name' => __('Plugin and theme change log', 'honeill-update-log'),
+            'callback'             => array(__CLASS__, 'erase_personal_data'),
+        );
+        return $erasers;
+    }
+
+    /** @return array{data:array,done:bool} */
+    public static function export_personal_data(string $email, int $page = 1): array
+    {
+        global $wpdb;
+        $user = get_user_by('email', $email);
+        if (!$user) {
+            return array('data' => array(), 'done' => true);
+        }
+
+        $per_page = 100;
+        $table    = self::table();
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- own table; values prepared
+        $rows = $wpdb->get_results($wpdb->prepare("SELECT * FROM {$table} WHERE user_id = %d ORDER BY id ASC LIMIT %d OFFSET %d", $user->ID, $per_page, ($page - 1) * $per_page));
+
+        $events = self::events();
+        $types  = self::types();
+        $data   = array();
+        foreach ((array) $rows as $row) {
+            $data[] = array(
+                'group_id'    => 'honeill-update-log',
+                'group_label' => __('Plugin and theme change log', 'honeill-update-log'),
+                'item_id'     => 'honeill-update-log-' . (int) $row->id,
+                'data'        => array(
+                    array('name' => __('When (UTC)', 'honeill-update-log'), 'value' => $row->logged_at),
+                    array('name' => __('Event', 'honeill-update-log'), 'value' => $events[$row->event] ?? $row->event),
+                    array('name' => __('Type', 'honeill-update-log'), 'value' => $types[$row->item_type] ?? $row->item_type),
+                    array('name' => __('Item', 'honeill-update-log'), 'value' => $row->item_name),
+                    array('name' => __('Version', 'honeill-update-log'), 'value' => self::version_label($row->version_from, $row->version_to)),
+                    array('name' => __('Name recorded', 'honeill-update-log'), 'value' => $row->user_name),
+                ),
+            );
+        }
+
+        return array('data' => $data, 'done' => count((array) $rows) < $per_page);
+    }
+
+    /**
+     * The audit entries themselves are kept (what changed and when is the site's record, not the
+     * person's), but the person is removed from them: their name becomes "Deleted user" and the
+     * user ID is cleared.
+     *
+     * @return array{items_removed:bool,items_retained:bool,messages:array,done:bool}
+     */
+    public static function erase_personal_data(string $email, int $page = 1): array
+    {
+        global $wpdb;
+        $user = get_user_by('email', $email);
+        if (!$user) {
+            return array('items_removed' => false, 'items_retained' => false, 'messages' => array(), 'done' => true);
+        }
+
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- own table
+        $changed = (int) $wpdb->update(self::table(), array('user_id' => 0, 'user_name' => __('Deleted user', 'honeill-update-log')), array('user_id' => $user->ID), array('%d', '%s'), array('%d'));
+
+        $messages = array();
+        if ($changed > 0) {
+            /* translators: %d: number of log entries. */
+            $messages[] = sprintf(_n('Your name was removed from %d entry in the plugin and theme change log. The entry itself is kept as a record of what changed on the site.', 'Your name was removed from %d entries in the plugin and theme change log. The entries themselves are kept as a record of what changed on the site.', $changed, 'honeill-update-log'), $changed);
+        }
+
+        return array('items_removed' => $changed > 0, 'items_retained' => $changed > 0, 'messages' => $messages, 'done' => true);
+    }
+
+    /* -----------------------------------------------------------------------
+     * Admin screens
+     * --------------------------------------------------------------------- */
+
+    public static function menu(): void
+    {
+        add_management_page(
+            __('Update Log', 'honeill-update-log'),
+            __('Honeill Update Log', 'honeill-update-log'),
+            'manage_options',
+            self::PAGE,
+            array(__CLASS__, 'render')
+        );
+    }
+
+    /**
+     * On multisite, network-wide installs and updates are made from the network admin and logged
+     * against the main site, so the network admin gets its own view of that log.
+     */
+    public static function network_menu(): void
+    {
+        add_submenu_page(
+            'settings.php',
+            __('Update Log', 'honeill-update-log'),
+            __('Honeill Update Log', 'honeill-update-log'),
+            'manage_network_options',
+            self::PAGE,
+            array(__CLASS__, 'render')
+        );
+    }
+
+    private static function view_capability(): string
+    {
+        return is_network_admin() ? 'manage_network_options' : 'manage_options';
+    }
+
+    private static function page_url(array $args = array()): string
+    {
+        $base = is_network_admin() ? network_admin_url('settings.php') : admin_url('tools.php');
+        return add_query_arg(array_merge(array('page' => self::PAGE), $args), $base);
+    }
+
+    public static function enqueue(string $hook): void
+    {
+        if (strpos($hook, 'page_' . self::PAGE) === false && $hook !== 'index.php') {
+            return;
+        }
+        wp_register_style('honeill-update-log', false, array(), self::VERSION);
+        wp_enqueue_style('honeill-update-log');
+        wp_add_inline_style('honeill-update-log', '.honeill-ul-filters{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:flex-end;margin:12px 0}.honeill-ul-filters label{display:flex;flex-direction:column;gap:2px}.honeill-ul-actions{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 12px}.honeill-ul-actions form{display:inline}.honeill-ul-muted{color:#646970;font-size:12px}.honeill-ul-ok{color:#007017}.honeill-ul-failed{color:#b32d2e;font-weight:600}.honeill-ul-table{margin-top:10px}');
+
+        if ($hook === 'index.php') {
+            return;
+        }
+        wp_register_script('honeill-update-log', '', array(), self::VERSION, true);
+        wp_enqueue_script('honeill-update-log');
+        wp_add_inline_script('honeill-update-log', "document.addEventListener('submit',function(e){var f=e.target;if(f&&f.getAttribute&&f.getAttribute('data-confirm')&&!window.confirm(f.getAttribute('data-confirm'))){e.preventDefault();}});");
+    }
+
+    /**
+     * Who may clear the log and change how long entries are kept — deliberately stricter than
+     * viewing: super admins on multisite, administrators on single sites. Return false from this
+     * filter to disable clearing entirely, e.g. add_filter('honeill_update_log_can_clear', '__return_false');
      */
     private static function can_clear(): bool
     {
@@ -423,113 +815,132 @@ final class Honeill_Update_Log
         return (bool) apply_filters('honeill_update_log_can_clear', current_user_can($cap));
     }
 
-    private static function current_filter(): string
+    private static function can_change_settings(): bool
     {
-        // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- read-only list filter; not state-changing
-        $event = isset($_GET['event']) ? sanitize_key(wp_unslash($_GET['event'])) : '';
-        return array_key_exists($event, self::events()) ? $event : '';
+        return current_user_can(is_multisite() ? 'manage_network_options' : 'manage_options');
+    }
+
+    /** @return array{event:string,type:string,user:int,from:string,to:string,search:string} */
+    private static function request_filters(): array
+    {
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- read-only list filters; not state-changing. Every value is sanitised by clean_filters().
+        return self::clean_filters(wp_unslash($_GET));
+    }
+
+    /** @return array<int,string> user ID => name recorded for them */
+    private static function logged_users(): array
+    {
+        global $wpdb;
+        $table = self::table();
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- own table; no user input
+        $rows  = $wpdb->get_results("SELECT user_id, MAX(user_name) AS user_name FROM {$table} WHERE user_id > 0 GROUP BY user_id ORDER BY user_name ASC LIMIT 200");
+        $users = array();
+        foreach ((array) $rows as $row) {
+            $users[(int) $row->user_id] = (string) $row->user_name;
+        }
+        return $users;
     }
 
     public static function render(): void
     {
-        if (!current_user_can('manage_options')) {
+        if (!current_user_can(self::view_capability())) {
             wp_die(esc_html__('You do not have permission to access this page.', 'honeill-update-log'));
         }
 
-        global $wpdb;
-        $table  = self::table();
-        $events = self::events();
-        $filter = self::current_filter();
+        $events  = self::events();
+        $types   = self::types();
+        $filters = self::request_filters();
+        $active  = array_filter($filters);
 
         // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- read-only pagination value
-        $paged  = isset($_GET['paged']) ? max(1, (int) $_GET['paged']) : 1;
-        $offset = ($paged - 1) * self::PER_PAGE;
-
-        if ($filter !== '') {
-            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- own table; value prepared
-            $total = (int) $wpdb->get_var($wpdb->prepare("SELECT COUNT(*) FROM {$table} WHERE event = %s", $filter));
-            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- own table; values prepared
-            $rows = $wpdb->get_results($wpdb->prepare("SELECT * FROM {$table} WHERE event = %s ORDER BY id DESC LIMIT %d OFFSET %d", $filter, self::PER_PAGE, $offset));
-        } else {
-            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- own table; no user input
-            $total = (int) $wpdb->get_var("SELECT COUNT(*) FROM {$table}");
-            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- own table; values prepared
-            $rows = $wpdb->get_results($wpdb->prepare("SELECT * FROM {$table} ORDER BY id DESC LIMIT %d OFFSET %d", self::PER_PAGE, $offset));
-        }
+        $paged  = isset($_GET['paged']) ? max(1, absint($_GET['paged'])) : 1;
+        $result = self::query($filters, self::PER_PAGE, ($paged - 1) * self::PER_PAGE);
 
         echo '<div class="wrap">';
-        echo '<h1>' . esc_html__('Plugin Update Log', 'honeill-update-log') . '</h1>';
+        echo '<h1>' . esc_html__('Update Log', 'honeill-update-log') . '</h1>';
 
         // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- read-only notice flag
-        if (isset($_GET['honeill_cleared'])) {
+        $notice = isset($_GET['honeill_notice']) ? sanitize_key(wp_unslash($_GET['honeill_notice'])) : '';
+        if ($notice === 'cleared') {
             echo '<div class="notice notice-success is-dismissible"><p>' . esc_html__('Log cleared.', 'honeill-update-log') . '</p></div>';
+        } elseif ($notice === 'saved') {
+            echo '<div class="notice notice-success is-dismissible"><p>' . esc_html__('Settings saved.', 'honeill-update-log') . '</p></div>';
         }
 
-        // Filter + actions row.
-        echo '<form method="get" style="display:inline-block;margin:6px 0">';
-        echo '<input type="hidden" name="page" value="honeill-update-log">';
-        echo '<select name="event" onchange="this.form.submit()">';
-        echo '<option value="">' . esc_html__('All events', 'honeill-update-log') . '</option>';
-        foreach ($events as $slug => $label) {
-            echo '<option value="' . esc_attr($slug) . '"' . selected($filter, $slug, false) . '>' . esc_html($label) . '</option>';
+        // Filters.
+        echo '<form method="get" class="honeill-ul-filters" role="search" aria-label="' . esc_attr__('Filter the log', 'honeill-update-log') . '">';
+        echo '<input type="hidden" name="page" value="' . esc_attr(self::PAGE) . '">';
+        self::select_field('event', __('Event', 'honeill-update-log'), array('' => __('All events', 'honeill-update-log')) + $events, $filters['event']);
+        self::select_field('type', __('Type', 'honeill-update-log'), array('' => __('Everything', 'honeill-update-log')) + $types, $filters['type']);
+        $users = self::logged_users();
+        if ($users) {
+            self::select_field('user', __('By', 'honeill-update-log'), array('' => __('Anyone', 'honeill-update-log')) + $users, $filters['user'] ? (string) $filters['user'] : '');
         }
-        echo '</select> <noscript><button class="button">' . esc_html__('Filter', 'honeill-update-log') . '</button></noscript>';
+        echo '<label>' . esc_html__('From', 'honeill-update-log') . ' <input type="date" name="from" value="' . esc_attr($filters['from']) . '"></label>';
+        echo '<label>' . esc_html__('To', 'honeill-update-log') . ' <input type="date" name="to" value="' . esc_attr($filters['to']) . '"></label>';
+        echo '<label>' . esc_html__('Search', 'honeill-update-log') . ' <input type="search" name="search" value="' . esc_attr($filters['search']) . '" placeholder="' . esc_attr__('Name or folder', 'honeill-update-log') . '"></label>';
+        submit_button(__('Filter', 'honeill-update-log'), 'secondary', '', false);
+        if ($active) {
+            echo ' <a href="' . esc_url(self::page_url()) . '">' . esc_html__('Clear filters', 'honeill-update-log') . '</a>';
+        }
         echo '</form>';
 
-        echo ' <form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" style="display:inline">';
+        // Actions.
+        echo '<div class="honeill-ul-actions">';
+        echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '">';
         wp_nonce_field('honeill_update_log_export');
         echo '<input type="hidden" name="action" value="honeill_update_log_export">';
-        submit_button(__('Export CSV', 'honeill-update-log'), 'secondary', 'submit', false);
+        foreach ($active as $name => $value) {
+            echo '<input type="hidden" name="' . esc_attr($name) . '" value="' . esc_attr((string) $value) . '">';
+        }
+        submit_button($active ? __('Export these entries (CSV)', 'honeill-update-log') : __('Export CSV', 'honeill-update-log'), 'secondary', 'submit', false);
         echo '</form>';
 
         if (self::can_clear()) {
-            echo ' <form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" style="display:inline" onsubmit="return confirm(' . esc_attr(wp_json_encode(__('Clear the whole log? This cannot be undone.', 'honeill-update-log'))) . ');">';
+            echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" data-confirm="' . esc_attr__('Clear the whole log? This cannot be undone.', 'honeill-update-log') . '">';
             wp_nonce_field('honeill_update_log_clear');
             echo '<input type="hidden" name="action" value="honeill_update_log_clear">';
+            echo '<input type="hidden" name="network" value="' . (is_network_admin() ? '1' : '0') . '">';
             submit_button(__('Clear log', 'honeill-update-log'), 'delete', 'submit', false);
             echo '</form>';
         }
+        echo '</div>';
+
+        /* translators: %s: number of log entries. */
+        echo '<p>' . esc_html(sprintf(_n('%s entry', '%s entries', $result['total'], 'honeill-update-log'), number_format_i18n($result['total']))) . '</p>';
 
         // Table.
-        echo '<table class="widefat striped" style="margin-top:10px"><thead><tr>';
+        echo '<table class="widefat striped honeill-ul-table"><caption class="screen-reader-text">' . esc_html__('Log entries, newest first', 'honeill-update-log') . '</caption><thead><tr>';
         foreach (array(
             __('When', 'honeill-update-log'),
             __('Event', 'honeill-update-log'),
-            __('Plugin', 'honeill-update-log'),
+            __('Item', 'honeill-update-log'),
             __('Version', 'honeill-update-log'),
             __('Result', 'honeill-update-log'),
             __('By', 'honeill-update-log'),
         ) as $heading) {
-            echo '<th>' . esc_html($heading) . '</th>';
+            echo '<th scope="col">' . esc_html($heading) . '</th>';
         }
         echo '</tr></thead><tbody>';
 
-        if (empty($rows)) {
-            echo '<tr><td colspan="6">' . esc_html__('No events logged yet.', 'honeill-update-log') . '</td></tr>';
+        if (empty($result['rows'])) {
+            echo '<tr><td colspan="6">' . esc_html($active ? __('No entries match these filters.', 'honeill-update-log') : __('No events logged yet.', 'honeill-update-log')) . '</td></tr>';
         } else {
             $fmt = get_option('date_format') . ' ' . get_option('time_format');
-            foreach ($rows as $row) {
-                $when = wp_date($fmt, strtotime($row->logged_at . ' UTC'));
-                if ($row->version_from !== '' && $row->version_to !== '') {
-                    $version = $row->version_from . ' → ' . $row->version_to;
-                } elseif ($row->version_to !== '') {
-                    $version = $row->version_to;
-                } elseif ($row->version_from !== '') {
-                    $version = $row->version_from;
-                } else {
-                    $version = '—';
-                }
-                $label = $events[$row->event] ?? $row->event;
-                $result = $row->success
-                    ? '<span style="color:#2271b1">' . esc_html__('Success', 'honeill-update-log') . '</span>'
-                    : '<span style="color:#b32d2e">' . esc_html__('Failed', 'honeill-update-log') . '</span>';
-
+            foreach ($result['rows'] as $row) {
                 echo '<tr>';
-                echo '<td>' . esc_html($when) . '</td>';
-                echo '<td>' . esc_html($label) . '</td>';
-                echo '<td>' . esc_html($row->item_name) . '<br><code style="font-size:11px;color:#646970">' . esc_html($row->item_slug) . '</code></td>';
-                echo '<td>' . esc_html($version) . '</td>';
-                echo '<td>' . wp_kses_post($result) . '</td>';
+                echo '<td>' . esc_html(wp_date($fmt, strtotime($row->logged_at . ' UTC'))) . '</td>';
+                echo '<td>' . esc_html($events[$row->event] ?? $row->event) . '</td>';
+                echo '<td>' . esc_html($row->item_name);
+                if ($row->event !== 'cleared') {
+                    echo ' <span class="honeill-ul-muted">(' . esc_html($types[$row->item_type] ?? $row->item_type) . ')</span>';
+                }
+                if ($row->item_slug !== '' && $row->item_type !== 'core') {
+                    echo '<br><code class="honeill-ul-muted">' . esc_html($row->item_slug) . '</code>';
+                }
+                echo '</td>';
+                echo '<td>' . esc_html(self::version_label($row->version_from, $row->version_to)) . '</td>';
+                echo '<td>' . ($row->success ? '<span class="honeill-ul-ok">' . esc_html__('Success', 'honeill-update-log') . '</span>' : '<span class="honeill-ul-failed">' . esc_html__('Failed', 'honeill-update-log') . '</span>') . '</td>';
                 echo '<td>' . esc_html($row->user_name) . '</td>';
                 echo '</tr>';
             }
@@ -537,28 +948,114 @@ final class Honeill_Update_Log
         echo '</tbody></table>';
 
         // Pagination.
-        $pages = (int) ceil($total / self::PER_PAGE);
+        $pages = (int) ceil($result['total'] / self::PER_PAGE);
         if ($pages > 1) {
-            $base = add_query_arg(array('page' => 'honeill-update-log', 'event' => $filter, 'paged' => '%#%'), admin_url('tools.php'));
-            echo '<div class="tablenav"><div class="tablenav-pages">' . wp_kses_post(paginate_links(array(
-                'base'    => $base,
+            $links = paginate_links(array(
+                'base'    => add_query_arg('paged', '%#%', self::page_url($active)),
                 'format'  => '',
                 'current' => $paged,
                 'total'   => $pages,
-            ))) . '</div></div>';
+            ));
+            echo '<nav class="tablenav" aria-label="' . esc_attr__('Log pages', 'honeill-update-log') . '"><div class="tablenav-pages">' . wp_kses_post((string) $links) . '</div></nav>';
         }
 
-        echo '<p class="description" style="margin-top:10px">' . esc_html(sprintf(
-            /* translators: 1: number of entries kept, 2: retention in days */
-            __('Keeps up to %1$d entries, pruned daily after %2$d days.', 'honeill-update-log'),
-            self::MAX_ROWS,
-            self::RETENTION_DAYS
-        )) . '</p>';
+        self::render_settings();
 
-        echo '<h2>' . esc_html__('Usage statistics', 'honeill-update-log') . '</h2>';
-        Honeill_Update_Log_Telemetry::render_setting();
+        if (!is_network_admin()) {
+            echo '<h2>' . esc_html__('Usage statistics', 'honeill-update-log') . '</h2>';
+            Honeill_Update_Log_Telemetry::render_setting();
+        }
 
         echo '</div>';
+    }
+
+    /** @param array<string,string> $options */
+    private static function select_field(string $name, string $label, array $options, string $selected): void
+    {
+        echo '<label>' . esc_html($label) . ' <select name="' . esc_attr($name) . '">';
+        foreach ($options as $value => $text) {
+            echo '<option value="' . esc_attr((string) $value) . '"' . selected($selected, (string) $value, false) . '>' . esc_html($text) . '</option>';
+        }
+        echo '</select></label>';
+    }
+
+    private static function render_settings(): void
+    {
+        echo '<h2>' . esc_html__('Keeping entries', 'honeill-update-log') . '</h2>';
+        if (!self::can_change_settings()) {
+            /* translators: 1: number of entries kept, 2: days entries are kept. */
+            echo '<p class="description">' . esc_html(sprintf(__('Keeps up to %1$s entries, pruned daily after %2$d days.', 'honeill-update-log'), number_format_i18n(self::max_rows()), self::retention_days())) . '</p>';
+            return;
+        }
+
+        echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '">';
+        wp_nonce_field('honeill_update_log_settings');
+        echo '<input type="hidden" name="action" value="honeill_update_log_settings">';
+        echo '<input type="hidden" name="network" value="' . (is_network_admin() ? '1' : '0') . '">';
+        echo '<table class="form-table" role="presentation"><tr><th scope="row"><label for="honeill-ul-days">' . esc_html__('Delete entries older than', 'honeill-update-log') . '</label></th><td>';
+        echo '<input id="honeill-ul-days" type="number" min="30" max="3650" name="retention_days" value="' . esc_attr((string) self::retention_days()) . '" class="small-text" aria-describedby="honeill-ul-days-help"> ' . esc_html__('days', 'honeill-update-log');
+        echo '<p class="description" id="honeill-ul-days-help">' . esc_html__('Between 30 days and 10 years. Keep it no longer than you need: the log records who made each change.', 'honeill-update-log') . '</p></td></tr>';
+        echo '<tr><th scope="row"><label for="honeill-ul-rows">' . esc_html__('Keep at most', 'honeill-update-log') . '</label></th><td>';
+        echo '<input id="honeill-ul-rows" type="number" min="500" max="100000" step="100" name="max_rows" value="' . esc_attr((string) self::max_rows()) . '" class="small-text"> ' . esc_html__('entries', 'honeill-update-log') . '</td></tr></table>';
+        submit_button(__('Save', 'honeill-update-log'), 'secondary');
+        echo '</form>';
+    }
+
+    public static function save_settings(): void
+    {
+        if (!self::can_change_settings()) {
+            wp_die(esc_html__('You do not have permission to do this.', 'honeill-update-log'));
+        }
+        check_admin_referer('honeill_update_log_settings');
+
+        // phpcs:disable WordPress.Security.NonceVerification.Missing -- verified by check_admin_referer() above
+        $days    = isset($_POST['retention_days']) ? absint($_POST['retention_days']) : self::RETENTION_DAYS;
+        $rows    = isset($_POST['max_rows']) ? absint($_POST['max_rows']) : self::MAX_ROWS;
+        $network = !empty($_POST['network']);
+        // phpcs:enable WordPress.Security.NonceVerification.Missing
+
+        update_option(self::OPT_RETENTION, max(30, min(3650, $days)), false);
+        update_option(self::OPT_MAX_ROWS, max(500, min(100000, $rows)), false);
+        self::prune();
+
+        $base = $network ? network_admin_url('settings.php') : admin_url('tools.php');
+        wp_safe_redirect(add_query_arg(array('page' => self::PAGE, 'honeill_notice' => 'saved'), $base));
+        exit;
+    }
+
+    /* -----------------------------------------------------------------------
+     * Dashboard widget
+     * --------------------------------------------------------------------- */
+
+    public static function dashboard_widget(): void
+    {
+        if (current_user_can('manage_options')) {
+            wp_add_dashboard_widget('honeill_update_log_recent', __('Recent plugin and theme changes', 'honeill-update-log'), array(__CLASS__, 'render_dashboard_widget'));
+        }
+    }
+
+    public static function render_dashboard_widget(): void
+    {
+        $result = self::query(self::clean_filters(array()), 5);
+        if (empty($result['rows'])) {
+            echo '<p>' . esc_html__('No changes logged yet.', 'honeill-update-log') . '</p>';
+        } else {
+            $events = self::events();
+            echo '<ul>';
+            foreach ($result['rows'] as $row) {
+                echo '<li><strong>' . esc_html($events[$row->event] ?? $row->event) . '</strong> ' . esc_html($row->item_name);
+                if ($row->version_from !== '' || $row->version_to !== '') {
+                    echo ' <span class="honeill-ul-muted">' . esc_html(self::version_label($row->version_from, $row->version_to)) . '</span>';
+                }
+                if (!$row->success) {
+                    echo ' — <span class="honeill-ul-failed">' . esc_html__('failed', 'honeill-update-log') . '</span>';
+                }
+                /* translators: %s: how long ago, e.g. "3 hours". */
+                echo '<br><span class="honeill-ul-muted">' . esc_html(sprintf(__('%s ago', 'honeill-update-log'), human_time_diff(strtotime($row->logged_at . ' UTC')))) . ' · ' . esc_html($row->user_name) . '</span></li>';
+            }
+            echo '</ul>';
+        }
+        echo '<p><a href="' . esc_url(admin_url('tools.php?page=' . self::PAGE)) . '">' . esc_html__('View the full log', 'honeill-update-log') . '</a></p>';
     }
 
     /* -----------------------------------------------------------------------
@@ -567,15 +1064,14 @@ final class Honeill_Update_Log
 
     public static function export(): void
     {
-        if (!current_user_can('manage_options')) {
+        if (!current_user_can('manage_options') && !current_user_can('manage_network_options')) {
             wp_die(esc_html__('You do not have permission to do this.', 'honeill-update-log'));
         }
         check_admin_referer('honeill_update_log_export');
 
-        global $wpdb;
-        $table = self::table();
-        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- own table; no user input
-        $rows = $wpdb->get_results("SELECT logged_at, event, item_name, item_slug, version_from, version_to, success, user_name FROM {$table} ORDER BY id DESC", ARRAY_A);
+        // phpcs:ignore WordPress.Security.NonceVerification.Missing -- verified by check_admin_referer() above; sanitised by clean_filters().
+        $filters = self::clean_filters(wp_unslash($_POST));
+        $result  = self::query($filters, self::max_rows());
 
         nocache_headers();
         header('Content-Type: text/csv; charset=utf-8');
@@ -584,17 +1080,18 @@ final class Honeill_Update_Log
         // phpcs:disable WordPress.WP.AlternativeFunctions -- streaming a CSV download to php://output is the standard approach; WP_Filesystem cannot stream to the client.
         $out = fopen('php://output', 'w');
         // Explicit separator/enclosure/escape: RFC 4180 output, and no PHP 8.4 deprecation notice.
-        fputcsv($out, array('Logged at (UTC)', 'Event', 'Plugin', 'File', 'From', 'To', 'Success', 'By'), ',', '"', '');
-        foreach ($rows as $row) {
+        fputcsv($out, array('Logged at (UTC)', 'Event', 'Type', 'Item', 'File or folder', 'From', 'To', 'Success', 'By'), ',', '"', '');
+        foreach ($result['rows'] as $row) {
             fputcsv($out, array(
-                $row['logged_at'],
-                $row['event'],
-                self::csv_safe($row['item_name']),
-                self::csv_safe($row['item_slug']),
-                self::csv_safe($row['version_from']),
-                self::csv_safe($row['version_to']),
-                $row['success'] ? 'yes' : 'no',
-                self::csv_safe($row['user_name']),
+                $row->logged_at,
+                $row->event,
+                $row->item_type,
+                self::csv_safe($row->item_name),
+                self::csv_safe($row->item_slug),
+                self::csv_safe($row->version_from),
+                self::csv_safe($row->version_to),
+                $row->success ? 'yes' : 'no',
+                self::csv_safe($row->user_name),
             ), ',', '"', '');
         }
         fclose($out);
@@ -603,7 +1100,7 @@ final class Honeill_Update_Log
     }
 
     /** Neutralise spreadsheet formula injection in free-text cells (names and versions come from plugin headers). */
-    private static function csv_safe($value): string
+    public static function csv_safe($value): string
     {
         $value = (string) $value;
         if ($value !== '' && in_array($value[0], array('=', '+', '-', '@', "\t", "\r"), true)) {
@@ -626,15 +1123,93 @@ final class Honeill_Update_Log
 
         // Record the clear itself, so the log can never be wiped silently — there is always a
         // "log cleared by X" entry left behind that only another (also-logged) clear can remove.
-        self::insert('cleared', __('Audit log cleared', 'honeill-update-log'), '', '', '', true);
+        self::insert('cleared', 'plugin', __('Audit log cleared', 'honeill-update-log'), '', '', '', true);
 
-        wp_safe_redirect(add_query_arg(array('page' => 'honeill-update-log', 'honeill_cleared' => '1'), admin_url('tools.php')));
+        // phpcs:ignore WordPress.Security.NonceVerification.Missing -- verified by check_admin_referer() above
+        $base = !empty($_POST['network']) ? network_admin_url('settings.php') : admin_url('tools.php');
+        wp_safe_redirect(add_query_arg(array('page' => self::PAGE, 'honeill_notice' => 'cleared'), $base));
         exit;
     }
 }
 
+if (defined('WP_CLI') && WP_CLI) {
+    /**
+     * Read the plugin, theme and core change log.
+     */
+    final class Honeill_Update_Log_CLI
+    {
+        /**
+         * List log entries, newest first.
+         *
+         * ## OPTIONS
+         *
+         * [--event=<event>]
+         * : install, update, activate, deactivate, delete or cleared.
+         *
+         * [--type=<type>]
+         * : plugin, theme or core.
+         *
+         * [--from=<date>]
+         * : Entries on or after this date (YYYY-MM-DD, site time).
+         *
+         * [--to=<date>]
+         * : Entries on or before this date (YYYY-MM-DD, site time).
+         *
+         * [--search=<text>]
+         * : Match the item's name or folder.
+         *
+         * [--limit=<number>]
+         * : How many entries. Default 50.
+         *
+         * [--format=<format>]
+         * : table, csv, json or yaml. Default table.
+         *
+         * ## EXAMPLES
+         *
+         *     wp honeill-update-log list --type=plugin --event=update --limit=20
+         *
+         * @subcommand list
+         * @param array<int,string>    $args
+         * @param array<string,string> $assoc
+         */
+        public function list_($args, $assoc): void
+        {
+            $filters = Honeill_Update_Log::clean_filters($assoc);
+            $limit   = max(1, min(10000, (int) ($assoc['limit'] ?? 50)));
+            $result  = Honeill_Update_Log::query($filters, $limit);
+
+            $items = array();
+            foreach ($result['rows'] as $row) {
+                $items[] = array(
+                    'when'    => get_date_from_gmt($row->logged_at),
+                    'event'   => $row->event,
+                    'type'    => $row->item_type,
+                    'item'    => $row->item_name,
+                    'version' => Honeill_Update_Log::version_label($row->version_from, $row->version_to),
+                    'success' => $row->success ? 'yes' : 'no',
+                    'by'      => $row->user_name,
+                );
+            }
+
+            WP_CLI\Utils\format_items($assoc['format'] ?? 'table', $items, array('when', 'event', 'type', 'item', 'version', 'success', 'by'));
+        }
+
+        /**
+         * Delete entries past the retention period or row limit now, instead of waiting for the daily clean-up.
+         *
+         * @param array<int,string>    $args
+         * @param array<string,string> $assoc
+         */
+        public function prune($args, $assoc): void
+        {
+            Honeill_Update_Log::prune();
+            WP_CLI::success('Old entries pruned.');
+        }
+    }
+}
+
 require_once __DIR__ . '/includes/telemetry.php';
-Honeill_Update_Log_Telemetry::boot(__FILE__, '1.2.1', array('tools_page_honeill-update-log'));
+Honeill_Update_Log_Telemetry::boot(__FILE__, Honeill_Update_Log::VERSION, array('tools_page_honeill-update-log'));
 
 register_activation_hook(__FILE__, array('Honeill_Update_Log', 'activate'));
 register_deactivation_hook(__FILE__, array('Honeill_Update_Log', 'deactivate'));

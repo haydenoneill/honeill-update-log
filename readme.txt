@@ -1,35 +1,45 @@
 === Honeill Update Log ===
 Contributors: honeill
-Tags: audit log, activity log, plugins, update history, changelog
-Requires at least: 5.6
+Tags: audit log, activity log, plugins, themes, update history
+Requires at least: 5.8
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 1.2.1
+Stable tag: 1.3.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
-A focused audit log of plugin installs, updates, activations, deactivations and deletions — who, when, from/to version, and success.
+A focused audit log of plugin and theme installs, updates, activations and deletions, and WordPress updates: who, when, from/to version, and success.
 
 == Description ==
 
-Honeill Update Log keeps a tidy record of everything that happens to the plugins on your site, so you always know what changed and when — invaluable when a site breaks right after an update, or when several people manage the same install.
+Honeill Update Log keeps a tidy record of everything that happens to the plugins and themes on your site, and of WordPress updates, so you always know what changed and when — invaluable when a site breaks right after an update, or when several people manage the same install.
 
 For every event it records:
 
 * the date and time,
-* the plugin name and folder/file,
+* the plugin or theme name and folder/file (or WordPress itself for core updates),
 * the event — installed, updated, activated, deactivated, or deleted,
 * the version (and, for updates, the version it came **from** and went **to**),
 * whether it succeeded,
 * and who did it (or "Auto-update / system" for unattended updates).
 
-View the log under **Tools → Update Log**, filter by event type, page through it, and export the whole thing to CSV. Old entries are pruned automatically.
+View the log under **Tools → Honeill Update Log**. Filter it by event, type, person and date range, search it, page through it, and export what you're looking at to CSV. A "Recent plugin and theme changes" widget on the Dashboard shows the latest five. On multisite, the network admin has its own view under **Settings → Honeill Update Log**. Old entries are pruned automatically, after a period you choose.
 
-Unlike the big all-in-one activity loggers, this does one thing: plugin lifecycle events, lightweight and exportable.
+Developers can read the log with WP-CLI: `wp honeill-update-log list --type=plugin --event=update`.
+
+Unlike the big all-in-one activity loggers, this does one thing: plugin, theme and core changes, lightweight and exportable.
 
 = Privacy / data =
 
-Everything is stored in a single custom table in your own database, and the log itself never leaves your site. The only outside connection is the optional usage statistics below, which are off unless you opt in. It records the WordPress display name (or login) of the user who performed each action, purely for your own audit trail.
+Everything is stored in a single custom table in your own database, and the log itself never leaves your site. The only outside connection is the optional usage statistics below, which are off unless you opt in.
+
+The log records the display name (or login) and user ID of the logged-in user who made each change, so it holds personal data about your site's administrators (never about visitors). The plugin:
+
+* adds suggested text to **Settings → Privacy → Policy Guide**,
+* includes its entries in **Tools → Export Personal Data**,
+* and supports **Tools → Erase Personal Data**: the person's name is replaced with "Deleted user" and their user ID is cleared, while the entry itself is kept as the site's record of what changed.
+
+You can choose how long entries are kept (30 days to 10 years).
 
 == External services ==
 
@@ -43,7 +53,7 @@ Everything is stored in a single custom table in your own database, and the log 
 
 1. Upload the `honeill-update-log` folder to `/wp-content/plugins/`, or install the ZIP via Plugins → Add New → Upload Plugin.
 2. Activate the plugin. Logging starts immediately.
-3. View the log under **Tools → Update Log**.
+3. View the log under **Tools → Honeill Update Log**.
 
 == Frequently Asked Questions ==
 
@@ -51,9 +61,9 @@ Everything is stored in a single custom table in your own database, and the log 
 
 In a custom table (`{prefix}honeill_update_log`, e.g. `wp_honeill_update_log`) in your site's database. Deleting the plugin removes that table (on every site of a multisite network).
 
-= Does it log theme or WordPress core updates? =
+= Does it log themes and WordPress core updates? =
 
-This version focuses on plugins. Theme and core support is a planned addition.
+Yes. Theme installs, updates, switches (logged as the old theme deactivated and the new one activated) and deletions are logged, and so are WordPress core updates, manual or automatic. Translation updates aren't logged.
 
 = Does it slow my site down? =
 
@@ -61,7 +71,7 @@ No. It only writes a row when a plugin event actually happens, and the log scree
 
 = How long are entries kept? =
 
-The most recent 5,000 entries are kept, and anything older than a year is pruned by a daily cleanup.
+By default the most recent 5,000 entries, and nothing older than a year. Both can be changed on the log screen (30 days to 10 years, 500 to 100,000 entries). A daily clean-up removes the rest, or run `wp honeill-update-log prune`.
 
 = Why does an update sometimes show "from" as blank? =
 
@@ -72,6 +82,19 @@ The previous version is captured just before an update runs. For a brand-new ins
 Clearing is limited to administrators (super admins on multisite), and every clear writes a "Log cleared" entry recording who did it — so it can't be done silently. To disable clearing completely, add: `add_filter( 'honeill_update_log_can_clear', '__return_false' );`
 
 == Changelog ==
+
+= 1.3.0 =
+* New: themes and WordPress core are logged too: theme installs, updates, switches and deletions, and core updates (manual and automatic, including failed automatic ones).
+* New: filter the log by event, type, person and date range, and search by name or folder. "Export CSV" exports what the filters show.
+* New: choose how long entries are kept (30 days to 10 years) and how many (500 to 100,000).
+* New: a "Recent plugin and theme changes" Dashboard widget.
+* New: on multisite, the network admin has its own view of the log, where network-wide installs and updates are recorded.
+* New: WP-CLI commands: `wp honeill-update-log list` (with the same filters, in table, CSV, JSON or YAML) and `wp honeill-update-log prune`.
+* Privacy: the log holds administrators' names, so it now works with WordPress's privacy tools: suggested privacy policy text, personal data export, and erasure (the name is replaced with "Deleted user"; the entry is kept).
+* Accessibility: the event filter no longer reloads the page as soon as it changes (it has a Filter button), table headers are marked up for screen readers, and pages are labelled.
+* Changed: the usage statistics question only appears on the plugin's own page, and can be dismissed.
+* Changed: requires WordPress 5.8 or later (for theme deletion logging).
+* Fixed: the readme pointed to "Tools → Update Log"; the menu item is "Tools → Honeill Update Log".
 
 = 1.2.1 =
 * Tested with WordPress 7.2.
@@ -98,6 +121,9 @@ Clearing is limited to administrators (super admins on multisite), and every cle
 * Initial release: logs plugin install, update (from/to version), activate, deactivate and delete, with user, timestamp and success. Tools screen with filtering, pagination, CSV export and daily auto-prune.
 
 == Upgrade Notice ==
+
+= 1.3.0 =
+Now logs themes and WordPress core updates, adds filters, search, a Dashboard widget and WP-CLI, and works with WordPress's privacy export and erase tools.
 
 = 1.2.1 =
 WordPress 7.2 compatibility and a new address for the optional usage statistics.
