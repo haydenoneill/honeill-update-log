@@ -4,7 +4,7 @@ Tags: audit log, activity log, plugins, themes, update history
 Requires at least: 5.8
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 1.3.0
+Stable tag: 1.4.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -25,13 +25,17 @@ For every event it records:
 
 View the log under **Tools → Honeill Update Log**. Filter it by event, type, person and date range, search it, page through it, and export what you're looking at to CSV. A "Recent plugin and theme changes" widget on the Dashboard shows the latest five. On multisite, the network admin has its own view under **Settings → Honeill Update Log**. Old entries are pruned automatically, after a period you choose.
 
-Developers can read the log with WP-CLI: `wp honeill-update-log list --type=plugin --event=update`.
+**Alerts:** get an email, or a message in Slack, Discord or any webhook, when something changes or only when an update fails. Changes made together, like a bulk update, arrive as one message. You can also get a weekly summary email every Monday. Set it up on the Settings tab, and use "Save and send a test" to check it works.
+
+**Diagnostics:** if the plugin itself has a problem, such as a database write that failed or an alert that couldn't be sent, it's recorded on the Diagnostics tab and flagged in Site Health. You choose how much detail to record, and debug detail switches itself off after 24 hours.
+
+Developers can read the log with WP-CLI (`wp honeill-update-log list --type=plugin --event=update`) and react to every new entry with the `honeill_update_log_logged` action.
 
 Unlike the big all-in-one activity loggers, this does one thing: plugin, theme and core changes, lightweight and exportable.
 
 = Privacy / data =
 
-Everything is stored in a single custom table in your own database, and the log itself never leaves your site. The only outside connection is the optional usage statistics below, which are off unless you opt in.
+Everything is stored in your own database. The log only leaves your site if you turn on alerts, and then only to the email addresses and webhook you choose. The other outside connection is the optional usage statistics below, which are off unless you opt in.
 
 The log records the display name (or login) and user ID of the logged-in user who made each change, so it holds personal data about your site's administrators (never about visitors). The plugin:
 
@@ -42,6 +46,11 @@ The log records the display name (or login) and user ID of the logged-in user wh
 You can choose how long entries are kept (30 days to 10 years).
 
 == External services ==
+
+**Alert webhook (optional, off by default).** If you enter a webhook address on the Settings tab, the plugin sends a short JSON message to that address when a change matches your alert setting, and when you click "Save and send a test". The message holds the site name, what changed, the versions, the name of the person who made the change and a link to the log. The service is whichever one you choose (for example Slack: https://slack.com/terms-of-service and https://slack.com/trust/privacy/privacy-policy, or Discord: https://discord.com/terms and https://discord.com/privacy). Nothing is sent if the field is empty.
+
+**Optional usage statistics:**
+
 
 * **Service:** Honeill plugin usage statistics (`https://plugin-telemetry.haydenoneill.co.uk/api/v1/report` and `/api/v1/forget`), run by the plugin's author.
 * **Only if you opt in.** Honeill Update Log sends nothing until an administrator clicks "Allow" on the one-time notice (or turns it on in the plugin settings). It is off by default and can be turned off at any time.
@@ -83,6 +92,14 @@ Clearing is limited to administrators (super admins on multisite), and every cle
 
 == Changelog ==
 
+= 1.4.0 =
+* New: alerts by email and/or webhook (Slack, Discord or any service that accepts JSON) for every change or only for failed updates, batched so a bulk update sends one message, with a "Save and send a test" button.
+* New: weekly summary email, every Monday, skipped when nothing changed.
+* New: Diagnostics tab recording the plugin's own problems and activity (failed database writes, alerts sent or refused, clean-ups), with adjustable detail, debug that switches itself off after 24 hours, "Copy for support" and `wp honeill-update-log diagnostics`. Webhook addresses are never recorded.
+* New: Site Health check that warns if changes can't be recorded or alerts are failing.
+* New: the log screen is now split into Log, Settings and Diagnostics tabs.
+* Developers: the `honeill_update_log_logged` action fires with each new entry. The functions other code can rely on are listed in the README and checked by automated tests.
+
 = 1.3.0 =
 * New: themes and WordPress core are logged too: theme installs, updates, switches and deletions, and core updates (manual and automatic, including failed automatic ones).
 * New: filter the log by event, type, person and date range, and search by name or folder. "Export CSV" exports what the filters show.
@@ -121,6 +138,9 @@ Clearing is limited to administrators (super admins on multisite), and every cle
 * Initial release: logs plugin install, update (from/to version), activate, deactivate and delete, with user, timestamp and success. Tools screen with filtering, pagination, CSV export and daily auto-prune.
 
 == Upgrade Notice ==
+
+= 1.4.0 =
+Adds email and webhook alerts (including failed-update alerts and a weekly summary), a Diagnostics tab and a Site Health check.
 
 = 1.3.0 =
 Now logs themes and WordPress core updates, adds filters, search, a Dashboard widget and WP-CLI, and works with WordPress's privacy export and erase tools.
