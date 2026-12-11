@@ -4,7 +4,7 @@ Tags: audit log, activity log, plugins, themes, update history
 Requires at least: 5.8
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 1.4.1
+Stable tag: 1.4.2
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -92,6 +92,10 @@ Clearing is limited to administrators (super admins on multisite), and every cle
 
 == Changelog ==
 
+= 1.4.2 =
+* Improved: tidier settings screens — code examples scroll instead of being cut off, buttons and fields line up, consistent spacing.
+* Improved: "No thanks" to usage statistics in any Honeill plugin now stops all of them asking.
+
 = 1.4.1 =
 * New: a Settings link on the Plugins screen, including the network admin.
 
@@ -141,6 +145,9 @@ Clearing is limited to administrators (super admins on multisite), and every cle
 * Initial release: logs plugin install, update (from/to version), activate, deactivate and delete, with user, timestamp and success. Tools screen with filtering, pagination, CSV export and daily auto-prune.
 
 == Upgrade Notice ==
+
+= 1.4.2 =
+Tidier settings screen; one "No thanks" now covers every Honeill plugin.
 
 = 1.4.1 =
 Adds a Settings link on the Plugins screen.
