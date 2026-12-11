@@ -37,6 +37,7 @@ function honeill_update_log_uninstall_site()
     // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter, WordPress.DB.DirectDatabaseQuery.SchemaChange -- dropping this plugin's own diagnostics table on uninstall
     $wpdb->query("DROP TABLE IF EXISTS {$wpdb->prefix}honeill_update_log_log");
     delete_metadata('user', 0, 'honeill_update_log_telemetry_later', '', true);
+    delete_option('honeill_update_log_telemetry_counts');
     // The shared "don't ask" choice belongs to every Honeill plugin: only the last one removes it.
     if (count((array) glob(WP_PLUGIN_DIR . '/honeill-*', GLOB_ONLYDIR)) <= 1) {
         delete_option('honeill_plugins_telemetry_declined');
