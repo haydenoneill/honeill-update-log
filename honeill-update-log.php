@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Honeill Update Log
  * Description: Know exactly what changed and when. Logs every plugin and theme install, update, activation, deactivation and deletion, and WordPress core updates — with who did it, the from/to version, and whether it worked — all viewable, filterable and exportable under Tools.
- * Version: 1.3.0
+ * Version: 1.4.0
  * Author: Hayden O'Neill
  * License: GPLv2 or later
  * License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -20,7 +20,7 @@ if (!defined('ABSPATH')) {
 
 final class Honeill_Update_Log
 {
-    const VERSION        = '1.3.0';
+    const VERSION        = '1.4.0';
     const TABLE          = 'honeill_update_log';
     const OPT_DB_VERSION = 'honeill_update_log_db_version';
     const OPT_SNAPSHOT   = 'honeill_update_log_versions';
@@ -75,6 +75,10 @@ final class Honeill_Update_Log
         add_action('admin_post_honeill_update_log_clear', array(__CLASS__, 'clear'));
         add_action('admin_post_honeill_update_log_settings', array(__CLASS__, 'save_settings'));
         add_action(self::CRON_PRUNE, array(__CLASS__, 'prune'));
+        add_action(self::CRON_PRUNE, array('Honeill_Update_Log_Logger', 'prune'));
+        add_action('admin_post_honeill_update_log_notifications', array(__CLASS__, 'save_notifications'));
+        add_action('admin_post_honeill_update_log_diagnostics', array(__CLASS__, 'save_diagnostics'));
+        add_filter('site_status_tests', array(__CLASS__, 'site_health_tests'));
 
         add_filter('wp_privacy_personal_data_exporters', array(__CLASS__, 'register_exporter'));
         add_filter('wp_privacy_personal_data_erasers', array(__CLASS__, 'register_eraser'));
@@ -90,6 +94,7 @@ final class Honeill_Update_Log
 
     public static function activate(): void
     {
+        Honeill_Update_Log_Logger::maybe_install();
         self::create_table();
         if (!wp_next_scheduled(self::CRON_PRUNE)) {
             wp_schedule_event(time() + DAY_IN_SECONDS, 'daily', self::CRON_PRUNE);
@@ -99,6 +104,7 @@ final class Honeill_Update_Log
     public static function deactivate(): void
     {
         wp_clear_scheduled_hook(self::CRON_PRUNE);
+        wp_clear_scheduled_hook(Honeill_Update_Log_Notifications::CRON_WEEKLY);
     }
 
     public static function admin_init(): void
@@ -149,6 +155,11 @@ final class Honeill_Update_Log
         ) {$charset};";
 
         dbDelta($sql);
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- checking this plugin's own table exists
+        if ($wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($table))) !== $table) {
+            Honeill_Update_Log_Logger::error('table_missing', __('The log table couldn\'t be created, so changes aren\'t being recorded. Your database user may not be allowed to add tables; ask your host.', 'honeill-update-log'), array('db_error' => $wpdb->last_error));
+            return; // try again on the next admin page load
+        }
         update_option(self::OPT_DB_VERSION, self::DB_VERSION, false);
     }
 
@@ -353,6 +364,11 @@ final class Honeill_Update_Log
         $failed      = is_wp_error($skin_result) || $item === '';
 
         if ($item === '') {
+            // Uploading a zip of something already installed: WordPress stops to ask "Replace current
+            // with uploaded?". That isn't a failure; the replacement, if confirmed, is logged as an update.
+            if (is_wp_error($skin_result) && $skin_result->get_error_code() === 'folder_exists') {
+                return;
+            }
             // Nothing landed. Name the package if WordPress read its header before failing.
             $field = $type === 'theme' ? 'new_theme_data' : 'new_plugin_data';
             $new   = (is_object($upgrader) && !empty($upgrader->$field) && is_array($upgrader->$field)) ? $upgrader->$field : array();
@@ -476,23 +492,33 @@ final class Honeill_Update_Log
 
         // Values longer than their column make $wpdb->insert() refuse the whole row, which would let
         // an item with an over-long name or version slip past the log. Trim to fit instead.
-        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- writing to this plugin's own audit table; not cacheable
-        $wpdb->insert(
-            self::table(),
-            array(
-                'logged_at'    => current_time('mysql', true), // GMT
-                'event'        => $event,
-                'item_type'    => $type,
-                'item_name'    => self::fit($name !== '' ? $name : $slug, 191),
-                'item_slug'    => self::fit($slug, 191),
-                'version_from' => self::fit($from, 32),
-                'version_to'   => self::fit($to, 32),
-                'success'      => $success ? 1 : 0,
-                'user_id'      => $uid,
-                'user_name'    => self::fit((string) $user_name, 191),
-            ),
-            array('%s', '%s', '%s', '%s', '%s', '%s', '%s', '%d', '%d', '%s')
+        $entry = array(
+            'logged_at'    => current_time('mysql', true), // GMT
+            'event'        => $event,
+            'item_type'    => $type,
+            'item_name'    => self::fit($name !== '' ? $name : $slug, 191),
+            'item_slug'    => self::fit($slug, 191),
+            'version_from' => self::fit($from, 32),
+            'version_to'   => self::fit($to, 32),
+            'success'      => $success ? 1 : 0,
+            'user_id'      => $uid,
+            'user_name'    => self::fit((string) $user_name, 191),
         );
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- writing to this plugin's own audit table; not cacheable
+        $ok = $wpdb->insert(self::table(), $entry, array('%s', '%s', '%s', '%s', '%s', '%s', '%s', '%d', '%d', '%s'));
+
+        if ($ok === false) {
+            Honeill_Update_Log_Logger::error('insert_failed', __('A change couldn\'t be written to the log.', 'honeill-update-log'), array('event' => $event, 'item' => $entry['item_name'], 'db_error' => $wpdb->last_error));
+            return;
+        }
+        $entry['id'] = (int) $wpdb->insert_id;
+        Honeill_Update_Log_Logger::debug('logged', 'Change recorded.', array('event' => $event, 'type' => $type, 'item' => $entry['item_name'], 'success' => $success));
+
+        /**
+         * Fires after a change is recorded: one array with the columns of the new log row.
+         * Alerts use this; integrations can too.
+         */
+        do_action('honeill_update_log_logged', $entry);
     }
 
     public static function fit(string $value, int $length): string
@@ -605,11 +631,11 @@ final class Honeill_Update_Log
         $like  = $filters['search'] !== '' ? '%' . $wpdb->esc_like($filters['search']) . '%' : '';
         list($where, $values) = self::build_where($filters, $like);
 
-        // phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- own table; $where is built from fixed fragments by build_where() and every value is a placeholder.
+        // phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- own table; $where is built from fixed fragments by build_where() and every value is a placeholder, passed as one array (which the placeholder counter can't follow).
         $count_sql = "SELECT COUNT(*) FROM {$table} WHERE {$where}";
         $total     = (int) $wpdb->get_var($values ? $wpdb->prepare($count_sql, $values) : $count_sql);
         $rows      = $wpdb->get_results($wpdb->prepare("SELECT * FROM {$table} WHERE {$where} ORDER BY id DESC LIMIT %d OFFSET %d", array_merge($values, array($limit, $offset))));
-        // phpcs:enable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter
+        // phpcs:enable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber
 
         return array('total' => $total, 'rows' => is_array($rows) ? $rows : array());
     }
@@ -637,14 +663,17 @@ final class Honeill_Update_Log
 
         $cutoff = gmdate('Y-m-d H:i:s', time() - (self::retention_days() * DAY_IN_SECONDS));
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- maintenance on this plugin's own table
-        $wpdb->query($wpdb->prepare("DELETE FROM {$table} WHERE logged_at < %s", $cutoff));
+        $old = (int) $wpdb->query($wpdb->prepare("DELETE FROM {$table} WHERE logged_at < %s", $cutoff));
 
         // Keep at most the configured number of rows.
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- maintenance on this plugin's own table
         $boundary = $wpdb->get_var($wpdb->prepare("SELECT id FROM {$table} ORDER BY id DESC LIMIT 1 OFFSET %d", self::max_rows()));
         if ($boundary) {
             // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- maintenance on this plugin's own table
-            $wpdb->query($wpdb->prepare("DELETE FROM {$table} WHERE id <= %d", (int) $boundary));
+            $old += (int) $wpdb->query($wpdb->prepare("DELETE FROM {$table} WHERE id <= %d", (int) $boundary));
+        }
+        if ($old > 0) {
+            Honeill_Update_Log_Logger::info('pruned', __('Old entries were removed under the retention settings.', 'honeill-update-log'), array('removed' => $old));
         }
     }
 
@@ -657,7 +686,7 @@ final class Honeill_Update_Log
         if (!function_exists('wp_add_privacy_policy_content')) {
             return;
         }
-        $content = '<p class="privacy-policy-tutorial">' . esc_html__('Honeill Update Log keeps an audit log of changes to plugins, themes and WordPress itself. It records the display name and user ID of the logged-in user who made each change. It records nothing about visitors.', 'honeill-update-log') . '</p>'
+        $content = '<p class="privacy-policy-tutorial">' . esc_html__('Honeill Update Log keeps an audit log of changes to plugins, themes and WordPress itself. It records the display name and user ID of the logged-in user who made each change. It records nothing about visitors. If you turn on alerts, those details are also sent to the email addresses and webhook you choose (for example a Slack channel), so mention that service if you use one.', 'honeill-update-log') . '</p>'
             . '<p><strong class="privacy-policy-tutorial">' . esc_html__('Suggested text:', 'honeill-update-log') . ' </strong>'
             /* translators: %d: number of days entries are kept. */
             . esc_html(sprintf(__('If you have an account on this site and install, update, activate, deactivate or delete a plugin or theme, or update WordPress, we record your name, your user ID, what changed and when, so we can keep the site secure and work out what caused a problem. These records stay on this site and are deleted after %d days. You can ask for them to be exported, or for your name to be removed from them.', 'honeill-update-log'), self::retention_days())) . '</p>';
@@ -801,7 +830,8 @@ final class Honeill_Update_Log
         }
         wp_register_script('honeill-update-log', '', array(), self::VERSION, true);
         wp_enqueue_script('honeill-update-log');
-        wp_add_inline_script('honeill-update-log', "document.addEventListener('submit',function(e){var f=e.target;if(f&&f.getAttribute&&f.getAttribute('data-confirm')&&!window.confirm(f.getAttribute('data-confirm'))){e.preventDefault();}});");
+        wp_add_inline_script('honeill-update-log', "document.addEventListener('submit',function(e){var f=e.target;if(f&&f.getAttribute&&f.getAttribute('data-confirm')&&!window.confirm(f.getAttribute('data-confirm'))){e.preventDefault();}});"
+            . "document.addEventListener('click',function(e){var b=e.target.closest&&e.target.closest('[data-copy]');if(!b){return;}var t=document.getElementById(b.getAttribute('data-copy'));var s=b.parentNode.querySelector('.honeill-ul-copied');var done=function(){if(s){s.textContent=" . wp_json_encode(__('Copied.', 'honeill-update-log')) . ";}};if(navigator.clipboard){navigator.clipboard.writeText(t.value).then(done);}else{t.select();document.execCommand('copy');done();}});");
     }
 
     /**
@@ -859,12 +889,54 @@ final class Honeill_Update_Log
         echo '<div class="wrap">';
         echo '<h1>' . esc_html__('Update Log', 'honeill-update-log') . '</h1>';
 
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- read-only tab switch, checked against the known tabs
+        $tab  = isset($_GET['tab']) ? sanitize_key(wp_unslash($_GET['tab'])) : 'log';
+        $tabs = array(
+            'log'         => __('Log', 'honeill-update-log'),
+            'settings'    => __('Settings', 'honeill-update-log'),
+            'diagnostics' => __('Diagnostics', 'honeill-update-log'),
+        );
+        if (!isset($tabs[$tab])) {
+            $tab = 'log';
+        }
+        echo '<nav class="nav-tab-wrapper" aria-label="' . esc_attr__('Secondary menu', 'honeill-update-log') . '">';
+        foreach ($tabs as $slug => $label) {
+            $current = $tab === $slug;
+            echo '<a href="' . esc_url(self::page_url($slug === 'log' ? array() : array('tab' => $slug))) . '" class="nav-tab' . ($current ? ' nav-tab-active' : '') . '"' . ($current ? ' aria-current="page"' : '') . '>' . esc_html($label) . '</a>';
+        }
+        echo '</nav>';
+
         // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- read-only notice flag
-        $notice = isset($_GET['honeill_notice']) ? sanitize_key(wp_unslash($_GET['honeill_notice'])) : '';
-        if ($notice === 'cleared') {
-            echo '<div class="notice notice-success is-dismissible"><p>' . esc_html__('Log cleared.', 'honeill-update-log') . '</p></div>';
-        } elseif ($notice === 'saved') {
-            echo '<div class="notice notice-success is-dismissible"><p>' . esc_html__('Settings saved.', 'honeill-update-log') . '</p></div>';
+        $notice   = isset($_GET['honeill_notice']) ? sanitize_key(wp_unslash($_GET['honeill_notice'])) : '';
+        $messages = array(
+            'cleared'     => array('success', __('Log cleared.', 'honeill-update-log')),
+            'saved'       => array('success', __('Settings saved.', 'honeill-update-log')),
+            'test_sent'   => array('success', __('Test alert sent. If it doesn\'t arrive, the Diagnostics tab says why.', 'honeill-update-log')),
+            'test_failed' => array('error', __('The test alert couldn\'t be sent. The Diagnostics tab says why.', 'honeill-update-log')),
+            'test_partial' => array('warning', __('The test alert went out on some channels but not all (for example the email was sent but the webhook refused it). The Diagnostics tab says which and why.', 'honeill-update-log')),
+            'test_none'   => array('warning', __('Add an email address or a webhook first.', 'honeill-update-log')),
+            'webhook_bad' => array('error', __('That webhook address wasn\'t saved: it must start with https:// and point to a public address, like the one Slack or Discord gives you. Everything else was saved.', 'honeill-update-log')),
+            'diag_saved'  => array('success', __('Logging level saved.', 'honeill-update-log')),
+            'diag_clear'  => array('success', __('Diagnostics cleared.', 'honeill-update-log')),
+        );
+        if (isset($messages[$notice])) {
+            echo '<div class="notice notice-' . esc_attr($messages[$notice][0]) . ' is-dismissible"><p>' . esc_html($messages[$notice][1]) . '</p></div>';
+        }
+
+        if ($tab === 'settings') {
+            self::render_settings();
+            self::render_notifications();
+            if (!is_network_admin()) {
+                echo '<h2>' . esc_html__('Usage statistics', 'honeill-update-log') . '</h2>';
+                Honeill_Update_Log_Telemetry::render_setting();
+            }
+            echo '</div>';
+            return;
+        }
+        if ($tab === 'diagnostics') {
+            self::render_diagnostics();
+            echo '</div>';
+            return;
         }
 
         // Filters.
@@ -959,13 +1031,6 @@ final class Honeill_Update_Log
             echo '<nav class="tablenav" aria-label="' . esc_attr__('Log pages', 'honeill-update-log') . '"><div class="tablenav-pages">' . wp_kses_post((string) $links) . '</div></nav>';
         }
 
-        self::render_settings();
-
-        if (!is_network_admin()) {
-            echo '<h2>' . esc_html__('Usage statistics', 'honeill-update-log') . '</h2>';
-            Honeill_Update_Log_Telemetry::render_setting();
-        }
-
         echo '</div>';
     }
 
@@ -1019,8 +1084,206 @@ final class Honeill_Update_Log
         self::prune();
 
         $base = $network ? network_admin_url('settings.php') : admin_url('tools.php');
-        wp_safe_redirect(add_query_arg(array('page' => self::PAGE, 'honeill_notice' => 'saved'), $base));
+        wp_safe_redirect(add_query_arg(array('page' => self::PAGE, 'tab' => 'settings', 'honeill_notice' => 'saved'), $base));
         exit;
+    }
+
+    private static function render_notifications(): void
+    {
+        echo '<h2>' . esc_html__('Alerts', 'honeill-update-log') . '</h2>';
+        if (!self::can_change_settings()) {
+            echo '<p class="description">' . esc_html__('A network administrator can set up email or webhook alerts here.', 'honeill-update-log') . '</p>';
+            return;
+        }
+        $n = 'Honeill_Update_Log_Notifications';
+        echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '">';
+        wp_nonce_field('honeill_update_log_notifications', '_honeill_ul_alerts_nonce');
+        echo '<input type="hidden" name="action" value="honeill_update_log_notifications">';
+        echo '<input type="hidden" name="network" value="' . (is_network_admin() ? '1' : '0') . '">';
+        echo '<table class="form-table" role="presentation">';
+        echo '<tr><th scope="row"><label for="honeill-ul-notify">' . esc_html__('Send an alert for', 'honeill-update-log') . '</label></th><td><select id="honeill-ul-notify" name="notify">';
+        foreach (array('off' => __('Nothing (off)', 'honeill-update-log'), 'failures' => __('Failed updates and installs only', 'honeill-update-log'), 'all' => __('Every change', 'honeill-update-log')) as $value => $label) {
+            echo '<option value="' . esc_attr($value) . '"' . selected($n::mode(), $value, false) . '>' . esc_html($label) . '</option>';
+        }
+        echo '</select><p class="description">' . esc_html__('Changes made together, like a bulk update, arrive as one message.', 'honeill-update-log') . '</p></td></tr>';
+        echo '<tr><th scope="row"><label for="honeill-ul-emails">' . esc_html__('Email to', 'honeill-update-log') . '</label></th><td><input id="honeill-ul-emails" name="emails" type="text" class="regular-text" value="' . esc_attr((string) get_option($n::OPT_EMAILS, '')) . '" placeholder="' . esc_attr((string) get_option('admin_email')) . '" aria-describedby="honeill-ul-emails-help">';
+        echo '<p class="description" id="honeill-ul-emails-help">' . esc_html__('Separate addresses with commas. Leave empty to use the site\'s admin email.', 'honeill-update-log') . '</p></td></tr>';
+        echo '<tr><th scope="row"><label for="honeill-ul-webhook">' . esc_html__('Webhook (optional)', 'honeill-update-log') . '</label></th><td><input id="honeill-ul-webhook" name="webhook" type="url" class="large-text" value="' . esc_attr((string) get_option($n::OPT_WEBHOOK, '')) . '" placeholder="https://hooks.slack.com/services/…" aria-describedby="honeill-ul-webhook-help">';
+        echo '<p class="description" id="honeill-ul-webhook-help">' . esc_html__('A Slack or Discord incoming webhook, or any https address that accepts JSON. Keep it private: anyone with it can post to your channel.', 'honeill-update-log') . '</p></td></tr>';
+        echo '<tr><th scope="row">' . esc_html__('Weekly summary', 'honeill-update-log') . '</th><td><label><input type="checkbox" name="weekly" value="1"' . checked(get_option($n::OPT_WEEKLY), '1', false) . '> ' . esc_html__('Email a summary every Monday morning (skipped when nothing changed)', 'honeill-update-log') . '</label></td></tr>';
+        echo '</table>';
+        echo '<p class="submit">';
+        submit_button(__('Save alerts', 'honeill-update-log'), 'primary', 'save', false, array('id' => 'honeill-ul-alerts-save'));
+        echo ' ';
+        submit_button(__('Save and send a test', 'honeill-update-log'), 'secondary', 'test', false, array('id' => 'honeill-ul-alerts-test'));
+        echo '</p></form>';
+    }
+
+    public static function save_notifications(): void
+    {
+        if (!self::can_change_settings()) {
+            wp_die(esc_html__('You do not have permission to do this.', 'honeill-update-log'));
+        }
+        check_admin_referer('honeill_update_log_notifications', '_honeill_ul_alerts_nonce');
+        $n = 'Honeill_Update_Log_Notifications';
+
+        // phpcs:disable WordPress.Security.NonceVerification.Missing -- verified by check_admin_referer() above
+        $mode    = isset($_POST['notify']) ? sanitize_key(wp_unslash($_POST['notify'])) : 'off';
+        $emails  = isset($_POST['emails']) ? implode(', ', $n::parse_emails(sanitize_text_field(wp_unslash($_POST['emails'])))) : '';
+        $raw     = isset($_POST['webhook']) ? trim(esc_url_raw(wp_unslash($_POST['webhook']))) : '';
+        $webhook = $n::clean_webhook($raw);
+        $weekly  = empty($_POST['weekly']) ? '' : '1';
+        $test    = isset($_POST['test']);
+        $network = !empty($_POST['network']);
+        // phpcs:enable WordPress.Security.NonceVerification.Missing
+
+        update_option($n::OPT_MODE, in_array($mode, array('off', 'failures', 'all'), true) ? $mode : 'off', false);
+        update_option($n::OPT_EMAILS, $emails, false);
+        update_option($n::OPT_WEBHOOK, $webhook, false);
+        update_option($n::OPT_WEEKLY, $weekly, false);
+        $n::sync_schedule();
+
+        $notice = $raw !== '' && $webhook === '' ? 'webhook_bad' : 'saved';
+        if ($test && $notice === 'saved') {
+            if (!$n::recipients() && $n::webhook() === '') {
+                $notice = 'test_none';
+            } else {
+                $user = wp_get_current_user();
+                /* translators: %s: person who sent the test. */
+                $result = $n::send(__('Test alert from Honeill Update Log', 'honeill-update-log'), array(sprintf(__('This is a test, sent by %s. Alerts are working.', 'honeill-update-log'), $user->display_name)));
+                $notice = $result['failed'] === 0 ? 'test_sent' : ($result['sent'] > 0 ? 'test_partial' : 'test_failed');
+            }
+        }
+
+        $base = $network ? network_admin_url('settings.php') : admin_url('tools.php');
+        wp_safe_redirect(add_query_arg(array('page' => self::PAGE, 'tab' => 'settings', 'honeill_notice' => $notice), $base));
+        exit;
+    }
+
+    /* -----------------------------------------------------------------------
+     * Diagnostics: the plugin's own activity and error log (not the update log)
+     * --------------------------------------------------------------------- */
+
+    private static function render_diagnostics(): void
+    {
+        $L       = 'Honeill_Update_Log_Logger';
+        $level   = $L::level();
+        $setting = get_option('honeill_update_log_log_level', array());
+        $names   = array(1 => __('Error', 'honeill-update-log'), 2 => __('Warning', 'honeill-update-log'), 3 => __('Info', 'honeill-update-log'), 4 => __('Debug', 'honeill-update-log'));
+
+        echo '<p>' . esc_html__('What Update Log itself has been doing: problems writing to the log, alerts sent or refused, and clean-ups. The changes to your site are on the Log tab.', 'honeill-update-log') . '</p>';
+        if (self::can_change_settings()) {
+            echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '">';
+            wp_nonce_field('honeill_update_log_diagnostics', '_honeill_ul_level_nonce');
+            echo '<input type="hidden" name="action" value="honeill_update_log_diagnostics">';
+            echo '<input type="hidden" name="network" value="' . (is_network_admin() ? '1' : '0') . '">';
+            echo '<table class="form-table" role="presentation"><tr><th scope="row"><label for="honeill-ul-log-level">' . esc_html__('What to record', 'honeill-update-log') . '</label></th><td><select id="honeill-ul-log-level" name="level">';
+            foreach ($L::levels() as $value => $label) {
+                echo '<option value="' . esc_attr((string) $value) . '"' . selected($level, $value, false) . '>' . esc_html($label) . '</option>';
+            }
+            echo '</select>';
+            if ($level === $L::DEBUG && !empty($setting['until'])) {
+                /* translators: %s: date and time. */
+                echo '<p class="description">' . esc_html(sprintf(__('Debug logging switches itself off at %s.', 'honeill-update-log'), wp_date(get_option('date_format') . ' ' . get_option('time_format'), (int) $setting['until']))) . '</p>';
+            } else {
+                echo '<p class="description">' . esc_html__('Entries are kept for 30 days (at most 1,000). Webhook addresses are never recorded.', 'honeill-update-log') . '</p>';
+            }
+            echo '</td></tr></table>';
+            submit_button(__('Save', 'honeill-update-log'), 'primary', 'submit', false, array('id' => 'honeill-ul-log-save'));
+            echo '</form>';
+        }
+
+        $entries = $L::entries($L::DEBUG, 200);
+        echo '<h2>' . esc_html__('Recent entries', 'honeill-update-log') . '</h2>';
+        if (!$entries) {
+            echo '<p>' . esc_html__('Nothing recorded yet. Problems writing to the log or sending alerts will appear here.', 'honeill-update-log') . '</p>';
+            return;
+        }
+        echo '<table class="widefat striped"><caption class="screen-reader-text">' . esc_html__('Diagnostic entries, newest first', 'honeill-update-log') . '</caption><thead><tr><th scope="col">' . esc_html__('Time', 'honeill-update-log') . '</th><th scope="col">' . esc_html__('Level', 'honeill-update-log') . '</th><th scope="col">' . esc_html__('Message', 'honeill-update-log') . '</th></tr></thead><tbody>';
+        foreach ($entries as $row) {
+            $time = strtotime($row->logged_at . ' UTC');
+            echo '<tr><td>' . esc_html(wp_date(get_option('date_format') . ' ' . get_option('time_format'), $time ? $time : 0)) . '</td><td>' . esc_html($names[(int) $row->level] ?? '') . '</td><td>' . esc_html($row->message) . ' <code>' . esc_html($row->code) . '</code>';
+            if ($row->context !== '[]' && $row->context !== '') {
+                echo '<details><summary>' . esc_html__('Details', 'honeill-update-log') . '</summary><pre style="white-space:pre-wrap">' . esc_html((string) wp_json_encode(json_decode($row->context, true), JSON_PRETTY_PRINT)) . '</pre></details>';
+            }
+            echo '</td></tr>';
+        }
+        echo '</tbody></table>';
+
+        echo '<h2>' . esc_html__('Copy for support', 'honeill-update-log') . '</h2>';
+        echo '<p><label for="honeill-ul-log-export">' . esc_html__('The diagnostics as plain text, with secrets already removed.', 'honeill-update-log') . '</label></p>';
+        echo '<textarea id="honeill-ul-log-export" class="large-text code" rows="8" readonly>' . esc_textarea('Honeill Update Log ' . self::VERSION . ', WordPress ' . get_bloginfo('version') . ', PHP ' . PHP_VERSION . "\n" . $L::export()) . '</textarea>';
+        echo '<div class="honeill-ul-actions"><button type="button" class="button" data-copy="honeill-ul-log-export">' . esc_html__('Copy to clipboard', 'honeill-update-log') . '</button><span role="status" class="honeill-ul-copied"></span>';
+        if (self::can_change_settings()) {
+            echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" data-confirm="' . esc_attr__('Delete every diagnostic entry? The update log itself isn\'t affected.', 'honeill-update-log') . '">';
+            wp_nonce_field('honeill_update_log_diagnostics', '_honeill_ul_clear_nonce');
+            echo '<input type="hidden" name="action" value="honeill_update_log_diagnostics"><input type="hidden" name="clear" value="1">';
+            echo '<input type="hidden" name="network" value="' . (is_network_admin() ? '1' : '0') . '">';
+            submit_button(__('Clear diagnostics', 'honeill-update-log'), 'delete', 'submit', false, array('id' => 'honeill-ul-log-clear'));
+            echo '</form>';
+        }
+        echo '</div>';
+    }
+
+    public static function save_diagnostics(): void
+    {
+        if (!self::can_change_settings()) {
+            wp_die(esc_html__('You do not have permission to do this.', 'honeill-update-log'));
+        }
+        check_admin_referer('honeill_update_log_diagnostics', isset($_POST['_honeill_ul_clear_nonce']) ? '_honeill_ul_clear_nonce' : '_honeill_ul_level_nonce');
+        // phpcs:disable WordPress.Security.NonceVerification.Missing -- verified by check_admin_referer() above
+        $clear   = isset($_POST['clear']);
+        $level   = isset($_POST['level']) ? absint($_POST['level']) : Honeill_Update_Log_Logger::WARNING;
+        $network = !empty($_POST['network']);
+        // phpcs:enable WordPress.Security.NonceVerification.Missing
+        if ($clear) {
+            Honeill_Update_Log_Logger::clear();
+        } else {
+            Honeill_Update_Log_Logger::set_level($level);
+        }
+        $base = $network ? network_admin_url('settings.php') : admin_url('tools.php');
+        wp_safe_redirect(add_query_arg(array('page' => self::PAGE, 'tab' => 'diagnostics', 'honeill_notice' => $clear ? 'diag_clear' : 'diag_saved'), $base));
+        exit;
+    }
+
+    /* -----------------------------------------------------------------------
+     * Site Health
+     * --------------------------------------------------------------------- */
+
+    public static function site_health_tests(array $tests): array
+    {
+        $tests['direct']['honeill_update_log'] = array(
+            'label' => __('Update Log', 'honeill-update-log'),
+            'test'  => array(__CLASS__, 'site_health'),
+        );
+        return $tests;
+    }
+
+    /** @return array<string,mixed> */
+    public static function site_health(): array
+    {
+        $result = array(
+            'label'       => __('Changes to plugins, themes and WordPress are being logged', 'honeill-update-log'),
+            'status'      => 'good',
+            'badge'       => array('label' => __('Update Log', 'honeill-update-log'), 'color' => 'blue'),
+            'description' => '<p>' . esc_html__('Honeill Update Log is recording installs, updates, activations and deletions.', 'honeill-update-log') . '</p>',
+            'actions'     => '<p><a href="' . esc_url(admin_url('tools.php?page=' . self::PAGE)) . '">' . esc_html__('View the log', 'honeill-update-log') . '</a></p>',
+            'test'        => 'honeill_update_log',
+        );
+        $errors = Honeill_Update_Log_Logger::count_since(Honeill_Update_Log_Logger::ERROR, time() - DAY_IN_SECONDS);
+        if (get_option(self::OPT_DB_VERSION) !== self::DB_VERSION) {
+            $result['status']      = 'critical';
+            $result['label']       = __('Update Log can\'t record changes: its table is missing', 'honeill-update-log');
+            $result['description'] = '<p>' . esc_html__('The log table couldn\'t be created. The Diagnostics tab has the database error to show your host.', 'honeill-update-log') . '</p>';
+            $result['actions']     = '<p><a href="' . esc_url(admin_url('tools.php?page=' . self::PAGE . '&tab=diagnostics')) . '">' . esc_html__('Open Diagnostics', 'honeill-update-log') . '</a></p>';
+        } elseif ($errors > 0) {
+            $result['status'] = 'recommended';
+            /* translators: %d: number of errors. */
+            $result['label']       = sprintf(_n('Update Log hit %d problem in the last 24 hours', 'Update Log hit %d problems in the last 24 hours', $errors, 'honeill-update-log'), $errors);
+            $result['description'] = '<p>' . esc_html__('For example an alert that couldn\'t be sent. The Diagnostics tab explains what happened and what to do.', 'honeill-update-log') . '</p>';
+            $result['actions']     = '<p><a href="' . esc_url(admin_url('tools.php?page=' . self::PAGE . '&tab=diagnostics')) . '">' . esc_html__('Open Diagnostics', 'honeill-update-log') . '</a></p>';
+        }
+        return $result;
     }
 
     /* -----------------------------------------------------------------------
@@ -1205,11 +1468,49 @@ if (defined('WP_CLI') && WP_CLI) {
             Honeill_Update_Log::prune();
             WP_CLI::success('Old entries pruned.');
         }
+
+        /**
+         * Show Update Log's own diagnostics (not the update log), or empty them.
+         *
+         * ## OPTIONS
+         *
+         * [<action>]
+         * : "clear" empties the diagnostics.
+         *
+         * [--limit=<limit>]
+         * : How many entries. Default 50.
+         *
+         * [--format=<format>]
+         * : table, json or csv. Default table.
+         *
+         * @param array<int,string>    $args
+         * @param array<string,string> $assoc
+         */
+        public function diagnostics($args, $assoc): void
+        {
+            if (($args[0] ?? '') === 'clear') {
+                Honeill_Update_Log_Logger::clear();
+                WP_CLI::success('Diagnostics cleared.');
+                return;
+            }
+            $names = array(1 => 'error', 2 => 'warning', 3 => 'info', 4 => 'debug');
+            $rows  = array();
+            foreach (Honeill_Update_Log_Logger::entries(Honeill_Update_Log_Logger::DEBUG, max(1, (int) ($assoc['limit'] ?? 50))) as $row) {
+                $rows[] = array('time' => $row->logged_at, 'level' => $names[(int) $row->level] ?? '', 'code' => $row->code, 'message' => $row->message, 'context' => $row->context);
+            }
+            WP_CLI\Utils\format_items($assoc['format'] ?? 'table', $rows, array('time', 'level', 'code', 'message', 'context'));
+        }
     }
 }
 
 require_once __DIR__ . '/includes/telemetry.php';
 Honeill_Update_Log_Telemetry::boot(__FILE__, Honeill_Update_Log::VERSION, array('tools_page_honeill-update-log'));
+require_once __DIR__ . '/includes/logger.php';
+Honeill_Update_Log_Logger::boot(static function () {
+    return array((string) get_option('honeill_update_log_notify_webhook', '')); // webhook URLs work like passwords
+});
+require_once __DIR__ . '/includes/notifications.php';
+Honeill_Update_Log_Notifications::boot();
 
 register_activation_hook(__FILE__, array('Honeill_Update_Log', 'activate'));
 register_deactivation_hook(__FILE__, array('Honeill_Update_Log', 'deactivate'));

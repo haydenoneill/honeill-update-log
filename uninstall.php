@@ -1,6 +1,6 @@
 <?php
 /**
- * Runs when the plugin is deleted. Drops the log table and removes options — on every site of a multisite network.
+ * Runs when the plugin is deleted. Drops the log and diagnostics tables and removes options and schedules — on every site of a multisite network.
  */
 
 if (!defined('WP_UNINSTALL_PLUGIN')) {
@@ -31,9 +31,15 @@ function honeill_update_log_uninstall_site()
     delete_option('honeill_update_log_install_id');
     delete_option('honeill_update_log_retention_days');
     delete_option('honeill_update_log_max_rows');
+    foreach (array('notify', 'notify_emails', 'notify_webhook', 'weekly', 'log_level', 'log_db') as $honeill_update_log_option) {
+        delete_option('honeill_update_log_' . $honeill_update_log_option);
+    }
+    // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter, WordPress.DB.DirectDatabaseQuery.SchemaChange -- dropping this plugin's own diagnostics table on uninstall
+    $wpdb->query("DROP TABLE IF EXISTS {$wpdb->prefix}honeill_update_log_log");
     delete_metadata('user', 0, 'honeill_update_log_telemetry_later', '', true);
     wp_clear_scheduled_hook('honeill_update_log_prune');
     wp_clear_scheduled_hook('honeill_update_log_telemetry_send');
+    wp_clear_scheduled_hook('honeill_update_log_weekly_summary');
 }
 
 if (is_multisite()) {

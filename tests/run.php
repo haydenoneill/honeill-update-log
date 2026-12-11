@@ -6,9 +6,52 @@
 
 define('ABSPATH', __DIR__ . '/');
 define('DAY_IN_SECONDS', 86400);
+define('HOUR_IN_SECONDS', 3600);
+define('WEEK_IN_SECONDS', 604800);
 
-function add_action(...$a) {}
+$GLOBALS['actions'] = array();
+$GLOBALS['options'] = array('honeill_update_log_log_db' => '1', 'admin_email' => 'owner@example.com', 'blogname' => 'Test Site');
+$GLOBALS['mails'] = array();
+$GLOBALS['posts'] = array();
+function add_action($hook, $cb = null) { $GLOBALS['actions'][$hook][] = $cb; }
+function do_action($hook, ...$args) { foreach ($GLOBALS['actions'][$hook] ?? array() as $cb) { $cb(...$args); } }
 function add_filter(...$a) {}
+function apply_filters($hook, $value) { return $value; }
+function get_option($k, $d = false) { return $GLOBALS['options'][$k] ?? $d; }
+function update_option($k, $v) { $GLOBALS['options'][$k] = $v; return true; }
+function delete_option($k) { unset($GLOBALS['options'][$k]); return true; }
+function get_bloginfo($k) { return $k === 'name' ? $GLOBALS['options']['blogname'] : '7.2'; }
+function wp_specialchars_decode($s) { return $s; }
+function home_url() { return 'https://example.com'; }
+function admin_url($p = '') { return 'https://example.com/wp-admin/' . $p; }
+function wp_parse_url($u, $c = -1) { return parse_url($u, $c); }
+function _n($a, $b, $n) { return $n === 1 ? $a : $b; }
+function sanitize_email($e) { return trim((string) $e); }
+function is_email($e) { return (bool) filter_var($e, FILTER_VALIDATE_EMAIL); }
+function esc_url_raw($u, $protocols = null) { $scheme = strtolower((string) parse_url((string) $u, PHP_URL_SCHEME)); return $protocols && !in_array($scheme, $protocols, true) ? '' : (string) $u; }
+function wp_http_validate_url($u) { return filter_var($u, FILTER_VALIDATE_URL) && !preg_match('#//(localhost|127\.|10\.)#', $u) ? $u : false; }
+function wp_mail($to, $subject, $body) { $GLOBALS['mails'][] = compact('to', 'subject', 'body'); return true; }
+function wp_safe_remote_post($url, $args) { $GLOBALS['posts'][] = array('url' => $url) + $args; return array('response' => array('code' => 200)); }
+function wp_remote_retrieve_response_code($r) { return $r['response']['code']; }
+final class WP_Error { private $c; public function __construct($c = '') { $this->c = $c; } public function get_error_code() { return $this->c; } public function get_error_message() { return $this->c; } }
+function is_wp_error($x) { return $x instanceof WP_Error; }
+function wp_json_encode($v, $f = 0) { return json_encode($v, $f); }
+function wp_hash($s) { return hash('sha256', 'salt' . $s); }
+function wp_next_scheduled() { return false; }
+function wp_schedule_event() { return true; }
+function wp_clear_scheduled_hook() { return 0; }
+function current_time() { return '2026-12-11 21:00:00'; }
+function get_current_user_id() { return 0; }
+final class Fake_WPDB
+{
+    public $prefix = 'wp_';
+    public $rows = array();
+    public $insert_id = 0;
+    public $last_error = '';
+    public $fail = false;
+    public function insert($table, $data) { if ($this->fail && $table === 'wp_honeill_update_log') { $this->last_error = 'Table is full'; return false; } $this->rows[] = array('table' => $table) + $data; $this->insert_id = count($this->rows); return 1; }
+}
+$GLOBALS['wpdb'] = new Fake_WPDB();
 function register_activation_hook(...$a) {}
 function register_deactivation_hook(...$a) {}
 function __($s) { return $s; }
@@ -26,6 +69,9 @@ final class Honeill_Update_Log_Telemetry
 $source = file_get_contents(__DIR__ . '/../honeill-update-log.php');
 $source = substr($source, 0, strpos($source, "if (defined('WP_CLI') && WP_CLI) {\n    /**"));
 eval('?>' . $source);
+require __DIR__ . '/../includes/logger.php';
+require __DIR__ . '/../includes/notifications.php';
+Honeill_Update_Log_Notifications::boot();
 
 $failures = 0;
 function check(string $name, $actual, $expected): void
@@ -68,6 +114,70 @@ check('long values are trimmed to fit', mb_strlen($L::fit(str_repeat('é', 300),
 check('bulk plugin update', array($L::hook_type(array('plugins' => array('a/a.php'), 'plugin' => 'a/a.php')), $L::extract_items(array('plugins' => array('a/a.php', 'b/b.php')), 'plugin')), array('plugin', array('a/a.php', 'b/b.php')));
 check('single theme update', array($L::hook_type(array('type' => 'theme', 'theme' => 'twentytwentyfive')), $L::extract_items(array('theme' => 'twentytwentyfive'), 'theme')), array('theme', array('twentytwentyfive')));
 check('core and translations are not plugin/theme events', array($L::hook_type(array('type' => 'core')), $L::hook_type(array('type' => 'translation'))), array('', ''));
+
+// --- Recording a change: the row is written and the honeill_update_log_logged action fires. -----------
+$insert = new ReflectionMethod($L, 'insert');
+$insert->setAccessible(true);
+$GLOBALS['options']['honeill_update_log_notify'] = 'off';
+$seen = array();
+add_action('honeill_update_log_logged', function ($entry) use (&$seen) { $seen[] = $entry; });
+$insert->invoke(null, 'update', 'plugin', 'Yoast SEO', 'wordpress-seo/wp-seo.php', '26.4', '26.5', true);
+check('a recorded change fires honeill_update_log_logged once', count($seen), 1);
+check('with the row\'s columns plus its id', array_keys($seen[0]), array('logged_at', 'event', 'item_type', 'item_name', 'item_slug', 'version_from', 'version_to', 'success', 'user_id', 'user_name', 'id'));
+$GLOBALS['wpdb']->fail = true;
+$insert->invoke(null, 'update', 'plugin', 'Broken', 'broken/broken.php', '1', '2', true);
+$GLOBALS['wpdb']->fail = false;
+$diag = array_values(array_filter($GLOBALS['wpdb']->rows, function ($r) { return $r['table'] === 'wp_honeill_update_log_log'; }));
+check('a failed write is recorded in Diagnostics, with the database error', array(count($seen), $diag[0]['code'] ?? '', strpos($diag[0]['context'] ?? '', 'Table is full') !== false), array(1, 'insert_failed', true));
+
+// --- Uploading something already installed: WordPress's "replace?" pause isn't a failed install. ---
+$on_install = new ReflectionMethod($L, 'on_install');
+$on_install->setAccessible(true);
+$before = count($seen);
+$upgrader = (object) array('skin' => (object) array('result' => new WP_Error('folder_exists')), 'new_plugin_data' => array('Name' => 'Honeill Update Log'));
+$on_install->invoke(null, $upgrader, 'plugin');
+check('the "replace current with uploaded?" step is not logged as a failed install', count($seen), $before);
+$upgrader->skin->result = new WP_Error('incompatible_archive');
+$on_install->invoke(null, $upgrader, 'plugin');
+check('a genuinely failed install still is', array(count($seen), $seen[count($seen) - 1]['success'] ?? null), array($before + 1, 0));
+
+// --- Alerts. ----------------------------------------------------------------------------------------
+$N = 'Honeill_Update_Log_Notifications';
+check('email lists are tidied: invalid dropped, duplicates removed', $N::parse_emails('a@example.com, nope, A@example.com; b@example.com'), array('a@example.com', 'b@example.com'));
+check('an empty list falls back to the admin email', $N::recipients(), array('owner@example.com'));
+check('only https webhooks are accepted', array($N::clean_webhook('https://hooks.slack.com/services/T/B/x'), $N::clean_webhook('http://hooks.slack.com/x'), $N::clean_webhook('javascript:alert(1)')), array('https://hooks.slack.com/services/T/B/x', '', ''));
+$row = array('event' => 'update', 'item_type' => 'plugin', 'item_name' => 'Yoast SEO', 'version_from' => '26.4', 'version_to' => '26.5', 'user_name' => 'Hayden', 'success' => 1);
+check('a readable alert line', $N::line($row), 'Updated Yoast SEO (Plugin) 26.4 → 26.5, by Hayden');
+check('failures say so', $N::line(array('success' => 0, 'event' => 'install', 'version_to' => '', 'version_from' => '') + $row), 'Installed Yoast SEO (Plugin), by Hayden — FAILED');
+check('core updates read naturally', $N::line(array('item_type' => 'core', 'item_name' => 'WordPress') + $row), 'Updated WordPress 26.4 → 26.5, by Hayden');
+
+$GLOBALS['actions']['shutdown'] = array();
+$GLOBALS['options']['honeill_update_log_notify'] = 'failures';
+$N::queue($row);
+check('"failed only": a successful update sends nothing', count($GLOBALS['actions']['shutdown']), 0);
+$GLOBALS['options']['honeill_update_log_notify'] = 'all';
+$GLOBALS['options']['honeill_update_log_notify_webhook'] = 'https://hooks.slack.com/services/T/B/secret';
+$N::queue($row);
+$N::queue(array('item_name' => 'Akismet', 'success' => 0) + $row);
+do_action('shutdown');
+check('a bulk update sends ONE email', count($GLOBALS['mails']), 1);
+check('…listing every change', substr_count($GLOBALS['mails'][0]['body'], "\n") >= 3 && strpos($GLOBALS['mails'][0]['body'], 'Akismet') !== false, true);
+check('…with a subject that leads with the failure', $GLOBALS['mails'][0]['subject'], '[Update Log] 1 change failed on Test Site');
+check('and ONE webhook post, in Slack and Discord formats', array(count($GLOBALS['posts']), array_keys(json_decode($GLOBALS['posts'][0]['body'], true))), array(1, array('text', 'content')));
+// The plugin boots the logger with the webhook as a secret (see the bottom of honeill-update-log.php).
+preg_match("/Honeill_Update_Log_Logger::boot\\((static function \\(\\) \\{.*?\\})\\);/s", file_get_contents(__DIR__ . '/../honeill-update-log.php'), $m);
+Honeill_Update_Log_Logger::boot(eval('return ' . $m[1] . ';'));
+$GLOBALS['options']['honeill_update_log_log_level'] = array('level' => 4, 'until' => time() + 60);
+Honeill_Update_Log_Logger::error('webhook_failed', 'cURL error 28 for https://hooks.slack.com/services/T/B/secret', array('error' => 'Failed https://hooks.slack.com/services/T/B/secret'));
+$last = end($GLOBALS['wpdb']->rows);
+check('a webhook address in an error is redacted before it reaches Diagnostics', array(strpos($last['message'] . $last['context'], 'secret'), strpos($last['message'], '[redacted]') !== false), array(false, true));
+
+// --- Public API contract: never rename or remove in a minor release. ----------------------------------
+foreach (array('query', 'clean_filters', 'build_where', 'events', 'types', 'version_label', 'csv_safe', 'prune', 'site_health') as $method) {
+    check("public method Honeill_Update_Log::{$method}() exists", is_callable(array($L, $method)), true);
+}
+check('event keys', array_keys($L::events()), array('install', 'update', 'activate', 'deactivate', 'delete', 'cleared'));
+check('type keys', array_keys($L::types()), array('plugin', 'theme', 'core'));
 
 echo $failures ? "\n{$failures} check(s) failed.\n" : "\nAll checks passed.\n";
 exit($failures ? 1 : 0);
