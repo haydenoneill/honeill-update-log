@@ -49,6 +49,8 @@ final class Fake_WPDB
     public $insert_id = 0;
     public $last_error = '';
     public $fail = false;
+    public function prepare($sql, ...$args) { return $sql; }
+    public function get_row($sql) { $log = array_filter($this->rows, function ($r) { return $r['table'] === 'wp_honeill_update_log'; }); return (object) array('total' => count($log), 'failed' => count(array_filter($log, function ($r) { return empty($r['success']); }))); }
     public function insert($table, $data) { if ($this->fail && $table === 'wp_honeill_update_log') { $this->last_error = 'Table is full'; return false; } $this->rows[] = array('table' => $table) + $data; $this->insert_id = count($this->rows); return 1; }
 }
 $GLOBALS['wpdb'] = new Fake_WPDB();
@@ -178,6 +180,11 @@ foreach (array('query', 'clean_filters', 'build_where', 'events', 'types', 'vers
 }
 check('event keys', array_keys($L::events()), array('install', 'update', 'activate', 'deactivate', 'delete', 'cleared'));
 check('type keys', array_keys($L::types()), array('plugin', 'theme', 'core'));
+
+// --- Feature counts: exactly the keys the telemetry server accepts, nothing else. ----------------
+$m = Honeill_Update_Log::telemetry_metrics(array());
+check('feature counts send only the agreed keys', array_keys($m), array('entries_7d', 'failures_7d', 'alerts', 'webhook', 'weekly_summary', 'retention_days'));
+check('feature counts never include the webhook address', is_bool($m['webhook']) && in_array($m['alerts'], array('off', 'failures', 'all'), true), true);
 
 echo $failures ? "\n{$failures} check(s) failed.\n" : "\nAll checks passed.\n";
 exit($failures ? 1 : 0);

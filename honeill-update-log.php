@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Honeill Update Log
  * Description: Know exactly what changed and when. Logs every plugin and theme install, update, activation, deactivation and deletion, and WordPress core updates — with who did it, the from/to version, and whether it worked — all viewable, filterable and exportable under Tools.
- * Version: 1.4.2
+ * Version: 1.5.0
  * Author: Hayden O'Neill
  * License: GPLv2 or later
  * License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -20,7 +20,7 @@ if (!defined('ABSPATH')) {
 
 final class Honeill_Update_Log
 {
-    const VERSION        = '1.4.2';
+    const VERSION        = '1.5.0';
     const TABLE          = 'honeill_update_log';
     const OPT_DB_VERSION = 'honeill_update_log_db_version';
     const OPT_SNAPSHOT   = 'honeill_update_log_versions';
@@ -119,6 +119,32 @@ final class Honeill_Update_Log
             wp_schedule_event(time() + DAY_IN_SECONDS, 'daily', self::CRON_PRUNE);
         }
         self::privacy_policy_content();
+    }
+
+    /**
+     * The feature counts sent with usage statistics, only when the site agreed to share them. Counts
+     * and settings only: never what changed, who changed it or the webhook address.
+     *
+     * @param array<string,mixed> $metrics
+     * @return array<string,mixed>
+     */
+    public static function telemetry_metrics($metrics): array
+    {
+        global $wpdb;
+        $table = self::table();
+        $since = gmdate('Y-m-d H:i:s', time() - 7 * DAY_IN_SECONDS);
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- weekly count from the plugin's own table
+        $row = $wpdb->get_row($wpdb->prepare("SELECT COUNT(*) AS total, SUM(success = 0) AS failed FROM {$table} WHERE logged_at >= %s", $since));
+        $mode = (string) get_option(Honeill_Update_Log_Notifications::OPT_MODE, 'off');
+
+        return array_merge((array) $metrics, array(
+            'entries_7d' => $row ? (int) $row->total : 0,
+            'failures_7d' => $row ? (int) $row->failed : 0,
+            'alerts' => in_array($mode, array('off', 'failures', 'all'), true) ? $mode : 'off',
+            'webhook' => (string) get_option(Honeill_Update_Log_Notifications::OPT_WEBHOOK, '') !== '',
+            'weekly_summary' => get_option(Honeill_Update_Log_Notifications::OPT_WEEKLY) === '1',
+            'retention_days' => self::retention_days(),
+        ));
     }
 
     private static function table(): string
@@ -1510,7 +1536,8 @@ if (defined('WP_CLI') && WP_CLI) {
 }
 
 require_once __DIR__ . '/includes/telemetry.php';
-Honeill_Update_Log_Telemetry::boot(__FILE__, Honeill_Update_Log::VERSION, array('tools_page_honeill-update-log'));
+Honeill_Update_Log_Telemetry::boot(__FILE__, Honeill_Update_Log::VERSION, array('tools_page_honeill-update-log'), __('how many changes and failed changes were logged in the past week, which alerts are switched on, and how long entries are kept', 'honeill-update-log'));
+add_filter('honeill_update_log_telemetry_metrics', array('Honeill_Update_Log', 'telemetry_metrics'));
 require_once __DIR__ . '/includes/logger.php';
 Honeill_Update_Log_Logger::boot(static function () {
     return array((string) get_option('honeill_update_log_notify_webhook', '')); // webhook URLs work like passwords
