@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Honeill Update Log
  * Description: Know exactly what changed and when. Logs every plugin and theme install, update, activation, deactivation and deletion, and WordPress core updates — with who did it, the from/to version, and whether it worked — all viewable, filterable and exportable under Tools.
- * Version: 1.4.1
+ * Version: 1.4.2
  * Author: Hayden O'Neill
  * License: GPLv2 or later
  * License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -20,7 +20,7 @@ if (!defined('ABSPATH')) {
 
 final class Honeill_Update_Log
 {
-    const VERSION        = '1.4.1';
+    const VERSION        = '1.4.2';
     const TABLE          = 'honeill_update_log';
     const OPT_DB_VERSION = 'honeill_update_log_db_version';
     const OPT_SNAPSHOT   = 'honeill_update_log_versions';
@@ -830,7 +830,7 @@ final class Honeill_Update_Log
         }
         wp_register_style('honeill-update-log', false, array(), self::VERSION);
         wp_enqueue_style('honeill-update-log');
-        wp_add_inline_style('honeill-update-log', '.honeill-ul-filters{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:flex-end;margin:12px 0}.honeill-ul-filters label{display:flex;flex-direction:column;gap:2px}.honeill-ul-actions{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 12px}.honeill-ul-actions form{display:inline}.honeill-ul-muted{color:#646970;font-size:12px}.honeill-ul-ok{color:#007017}.honeill-ul-failed{color:#b32d2e;font-weight:600}.honeill-ul-table{margin-top:10px}');
+        wp_add_inline_style('honeill-update-log', '.honeill-ul-filters{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:flex-end;margin:12px 0}.honeill-ul-filters label{display:flex;flex-direction:column;gap:2px}.honeill-ul-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:8px 0 12px}.honeill-ul-actions form{display:inline}.honeill-ul-muted{color:#646970;font-size:12px}.honeill-ul-ok{color:#007017}.honeill-ul-failed{color:#b32d2e;font-weight:600}.honeill-ul-table{margin-top:10px}.honeill-ul-buttons{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:16px 0}.honeill-ul-field{width:100%;max-width:40em}');
 
         if ($hook === 'index.php') {
             return;
@@ -1113,17 +1113,16 @@ final class Honeill_Update_Log
             echo '<option value="' . esc_attr($value) . '"' . selected($n::mode(), $value, false) . '>' . esc_html($label) . '</option>';
         }
         echo '</select><p class="description">' . esc_html__('Changes made together, like a bulk update, arrive as one message.', 'honeill-update-log') . '</p></td></tr>';
-        echo '<tr><th scope="row"><label for="honeill-ul-emails">' . esc_html__('Email to', 'honeill-update-log') . '</label></th><td><input id="honeill-ul-emails" name="emails" type="text" class="regular-text" value="' . esc_attr((string) get_option($n::OPT_EMAILS, '')) . '" placeholder="' . esc_attr((string) get_option('admin_email')) . '" aria-describedby="honeill-ul-emails-help">';
+        echo '<tr><th scope="row"><label for="honeill-ul-emails">' . esc_html__('Email to', 'honeill-update-log') . '</label></th><td><input id="honeill-ul-emails" name="emails" type="text" class="honeill-ul-field" value="' . esc_attr((string) get_option($n::OPT_EMAILS, '')) . '" placeholder="' . esc_attr((string) get_option('admin_email')) . '" aria-describedby="honeill-ul-emails-help">';
         echo '<p class="description" id="honeill-ul-emails-help">' . esc_html__('Separate addresses with commas. Leave empty to use the site\'s admin email.', 'honeill-update-log') . '</p></td></tr>';
-        echo '<tr><th scope="row"><label for="honeill-ul-webhook">' . esc_html__('Webhook (optional)', 'honeill-update-log') . '</label></th><td><input id="honeill-ul-webhook" name="webhook" type="url" class="large-text" value="' . esc_attr((string) get_option($n::OPT_WEBHOOK, '')) . '" placeholder="https://hooks.slack.com/services/…" aria-describedby="honeill-ul-webhook-help">';
+        echo '<tr><th scope="row"><label for="honeill-ul-webhook">' . esc_html__('Webhook (optional)', 'honeill-update-log') . '</label></th><td><input id="honeill-ul-webhook" name="webhook" type="url" class="honeill-ul-field" value="' . esc_attr((string) get_option($n::OPT_WEBHOOK, '')) . '" placeholder="https://hooks.slack.com/services/…" aria-describedby="honeill-ul-webhook-help">';
         echo '<p class="description" id="honeill-ul-webhook-help">' . esc_html__('A Slack or Discord incoming webhook, or any https address that accepts JSON. Keep it private: anyone with it can post to your channel.', 'honeill-update-log') . '</p></td></tr>';
         echo '<tr><th scope="row">' . esc_html__('Weekly summary', 'honeill-update-log') . '</th><td><label><input type="checkbox" name="weekly" value="1"' . checked(get_option($n::OPT_WEEKLY), '1', false) . '> ' . esc_html__('Email a summary every Monday morning (skipped when nothing changed)', 'honeill-update-log') . '</label></td></tr>';
         echo '</table>';
-        echo '<p class="submit">';
+        echo '<div class="honeill-ul-buttons">';
         submit_button(__('Save alerts', 'honeill-update-log'), 'primary', 'save', false, array('id' => 'honeill-ul-alerts-save'));
-        echo ' ';
         submit_button(__('Save and send a test', 'honeill-update-log'), 'secondary', 'test', false, array('id' => 'honeill-ul-alerts-test'));
-        echo '</p></form>';
+        echo '</div></form>';
     }
 
     public static function save_notifications(): void
