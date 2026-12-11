@@ -4,7 +4,7 @@ Tags: audit log, activity log, plugins, themes, update history
 Requires at least: 5.8
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 1.5.0
+Stable tag: 1.5.1
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -29,7 +29,7 @@ View the log under **Tools → Honeill Update Log**. Filter it by event, type, p
 
 **Diagnostics:** if the plugin itself has a problem, such as a database write that failed or an alert that couldn't be sent, it's recorded on the Diagnostics tab and flagged in Site Health. You choose how much detail to record, and debug detail switches itself off after 24 hours.
 
-Developers can read the log with WP-CLI (`wp honeill-update-log list --type=plugin --event=update`) and react to every new entry with the `honeill_update_log_logged` action.
+Developers can read the log with WP-CLI (`wp honeill-update-log list --type=plugin --event=update`) and react to every new entry with the `honeill_update_log_logged` action. To stop anyone clearing the log, add `add_filter( 'honeill_update_log_can_clear', '__return_false' );`.
 
 Unlike the big all-in-one activity loggers, this does one thing: plugin, theme and core changes, lightweight and exportable.
 
@@ -67,31 +67,39 @@ You can choose how long entries are kept (30 days to 10 years).
 
 == Frequently Asked Questions ==
 
-= Where is the log stored? =
+= What does it record? =
 
-In a custom table (`{prefix}honeill_update_log`, e.g. `wp_honeill_update_log`) in your site's database. Deleting the plugin removes that table (on every site of a multisite network).
+Every plugin and theme install, update, activation, deactivation and deletion, and every WordPress update (manual or automatic): when it happened, who did it, the version it went from and to, and whether it worked. Translation updates aren't recorded.
 
-= Does it log themes and WordPress core updates? =
+= Where do I find the log? =
 
-Yes. Theme installs, updates, switches (logged as the old theme deactivated and the new one activated) and deletions are logged, and so are WordPress core updates, manual or automatic. Translation updates aren't logged.
+Tools → Honeill Update Log (Network Admin → Settings on multisite). You can filter it, export it as CSV, and get an email or webhook alert when something changes or fails.
 
 = Does it slow my site down? =
 
-No. It only writes a row when a plugin event actually happens, and the log screen is admin-only.
+No. It only does anything when a plugin, theme or WordPress update happens, and the log screen is for administrators only.
 
 = How long are entries kept? =
 
-By default the most recent 5,000 entries, and nothing older than a year. Both can be changed on the log screen (30 days to 10 years, 500 to 100,000 entries). A daily clean-up removes the rest, or run `wp honeill-update-log prune`.
+By default, the most recent 5,000 entries and nothing older than a year. You can change both on the log screen, from 30 days to 10 years and from 500 to 100,000 entries. Older entries are removed once a day.
 
-= Why does an update sometimes show "from" as blank? =
+= Why is the "from" version blank on some entries? =
 
-The previous version is captured just before an update runs. For a brand-new install (or if the plugin was added before this plugin was active) there is no earlier version to record.
+There was no earlier version to record: it was a brand-new install, or the plugin or theme was already there before Update Log was turned on.
 
-= Can someone wipe the log to hide what they did? =
+= Can someone clear the log to hide what they did? =
 
-Clearing is limited to administrators (super admins on multisite), and every clear writes a "Log cleared" entry recording who did it — so it can't be done silently. To disable clearing completely, add: `add_filter( 'honeill_update_log_can_clear', '__return_false' );`
+Only administrators can clear it, and clearing always leaves a "Log cleared" entry saying who did it, so it can't be done quietly. A developer can also switch clearing off completely (see the note for developers above).
+
+= Where is the log stored? =
+
+In its own table in your site's database. Deleting the plugin removes the table, on every site of a multisite network.
 
 == Changelog ==
+
+= 1.5.1 =
+* Clearer FAQs, written for site owners.
+* The screen's title is now "Honeill Update Log", matching its menu item and the other Honeill plugins.
 
 = 1.5.0 =
 * New: optional feature counts in usage statistics, with their own separate yes. Sites that already share usage statistics are asked once whether to add them; nothing extra is sent unless they agree. See "External services" for exactly what is counted.
@@ -150,6 +158,9 @@ Clearing is limited to administrators (super admins on multisite), and every cle
 * Initial release: logs plugin install, update (from/to version), activate, deactivate and delete, with user, timestamp and success. Tools screen with filtering, pagination, CSV export and daily auto-prune.
 
 == Upgrade Notice ==
+
+= 1.5.1 =
+Clearer help text and consistent naming. No changes to how the plugin works.
 
 = 1.5.0 =
 Adds optional feature counts to usage statistics, with their own separate consent.

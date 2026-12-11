@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Honeill Update Log
  * Description: Know exactly what changed and when. Logs every plugin and theme install, update, activation, deactivation and deletion, and WordPress core updates — with who did it, the from/to version, and whether it worked — all viewable, filterable and exportable under Tools.
- * Version: 1.5.0
+ * Version: 1.5.1
  * Author: Hayden O'Neill
  * License: GPLv2 or later
  * License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -20,7 +20,7 @@ if (!defined('ABSPATH')) {
 
 final class Honeill_Update_Log
 {
-    const VERSION        = '1.5.0';
+    const VERSION        = '1.5.1';
     const TABLE          = 'honeill_update_log';
     const OPT_DB_VERSION = 'honeill_update_log_db_version';
     const OPT_SNAPSHOT   = 'honeill_update_log_versions';
@@ -807,7 +807,7 @@ final class Honeill_Update_Log
     public static function menu(): void
     {
         add_management_page(
-            __('Update Log', 'honeill-update-log'),
+            __('Honeill Update Log', 'honeill-update-log'),
             __('Honeill Update Log', 'honeill-update-log'),
             'manage_options',
             self::PAGE,
@@ -823,7 +823,7 @@ final class Honeill_Update_Log
     {
         add_submenu_page(
             'settings.php',
-            __('Update Log', 'honeill-update-log'),
+            __('Honeill Update Log', 'honeill-update-log'),
             __('Honeill Update Log', 'honeill-update-log'),
             'manage_network_options',
             self::PAGE,
@@ -920,7 +920,7 @@ final class Honeill_Update_Log
         $result = self::query($filters, self::PER_PAGE, ($paged - 1) * self::PER_PAGE);
 
         echo '<div class="wrap">';
-        echo '<h1>' . esc_html__('Update Log', 'honeill-update-log') . '</h1>';
+        echo '<h1>' . esc_html__('Honeill Update Log', 'honeill-update-log') . '</h1>';
 
         // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- read-only tab switch, checked against the known tabs
         $tab  = isset($_GET['tab']) ? sanitize_key(wp_unslash($_GET['tab'])) : 'log';
