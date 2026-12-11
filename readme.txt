@@ -4,7 +4,7 @@ Tags: audit log, activity log, plugins, themes, update history
 Requires at least: 5.8
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 1.4.0
+Stable tag: 1.4.1
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -92,6 +92,9 @@ Clearing is limited to administrators (super admins on multisite), and every cle
 
 == Changelog ==
 
+= 1.4.1 =
+* New: a Settings link on the Plugins screen, including the network admin.
+
 = 1.4.0 =
 * New: alerts by email and/or webhook (Slack, Discord or any service that accepts JSON) for every change or only for failed updates, batched so a bulk update sends one message, with a "Save and send a test" button.
 * New: weekly summary email, every Monday, skipped when nothing changed.
@@ -138,6 +141,9 @@ Clearing is limited to administrators (super admins on multisite), and every cle
 * Initial release: logs plugin install, update (from/to version), activate, deactivate and delete, with user, timestamp and success. Tools screen with filtering, pagination, CSV export and daily auto-prune.
 
 == Upgrade Notice ==
+
+= 1.4.1 =
+Adds a Settings link on the Plugins screen.
 
 = 1.4.0 =
 Adds email and webhook alerts (including failed-update alerts and a weekly summary), a Diagnostics tab and a Site Health check.
