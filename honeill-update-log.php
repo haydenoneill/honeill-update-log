@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Honeill Update Log
  * Description: Know exactly what changed and when. Logs every plugin and theme install, update, activation, deactivation and deletion, and WordPress core updates — with who did it, the from/to version, and whether it worked — all viewable, filterable and exportable under Tools.
- * Version: 1.4.0
+ * Version: 1.4.1
  * Author: Hayden O'Neill
  * License: GPLv2 or later
  * License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -20,7 +20,7 @@ if (!defined('ABSPATH')) {
 
 final class Honeill_Update_Log
 {
-    const VERSION        = '1.4.0';
+    const VERSION        = '1.4.1';
     const TABLE          = 'honeill_update_log';
     const OPT_DB_VERSION = 'honeill_update_log_db_version';
     const OPT_SNAPSHOT   = 'honeill_update_log_versions';
@@ -810,6 +810,13 @@ final class Honeill_Update_Log
         return is_network_admin() ? 'manage_network_options' : 'manage_options';
     }
 
+    /** "Settings" on the Plugins screen, per site and in the network admin. */
+    public static function action_links(array $links): array
+    {
+        array_unshift($links, '<a href="' . esc_url(self::page_url(array('tab' => 'settings'))) . '">' . esc_html__('Settings', 'honeill-update-log') . '</a>');
+        return $links;
+    }
+
     private static function page_url(array $args = array()): string
     {
         $base = is_network_admin() ? network_admin_url('settings.php') : admin_url('tools.php');
@@ -1512,6 +1519,8 @@ Honeill_Update_Log_Logger::boot(static function () {
 require_once __DIR__ . '/includes/notifications.php';
 Honeill_Update_Log_Notifications::boot();
 
+add_filter('plugin_action_links_' . plugin_basename(__FILE__), array('Honeill_Update_Log', 'action_links'));
+add_filter('network_admin_plugin_action_links_' . plugin_basename(__FILE__), array('Honeill_Update_Log', 'action_links'));
 register_activation_hook(__FILE__, array('Honeill_Update_Log', 'activate'));
 register_deactivation_hook(__FILE__, array('Honeill_Update_Log', 'deactivate'));
 Honeill_Update_Log::boot();
