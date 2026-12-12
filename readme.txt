@@ -4,7 +4,7 @@ Tags: audit log, activity log, plugins, themes, update history
 Requires at least: 5.8
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 1.5.1
+Stable tag: 1.6.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -41,7 +41,7 @@ The log records the display name (or login) and user ID of the logged-in user wh
 
 * adds suggested text to **Settings → Privacy → Policy Guide**,
 * includes its entries in **Tools → Export Personal Data**,
-* and supports **Tools → Erase Personal Data**: the person's name is replaced with "Deleted user" and their user ID is cleared, while the entry itself is kept as the site's record of what changed.
+* and supports **Tools → Erase Personal Data**: the person's name is replaced with "Deleted user" and their user ID is cleared, while the entry itself is kept as the site's record of what changed. This works for people who still have an account on the site; once an account has been deleted, its name stays on older entries until they reach the end of the period you keep entries for (Settings tab).
 
 You can choose how long entries are kept (30 days to 10 years).
 
@@ -54,9 +54,9 @@ You can choose how long entries are kept (30 days to 10 years).
 
 * **Service:** Honeill plugin usage statistics (`https://plugin-telemetry.haydenoneill.co.uk/api/v1/report` and `/api/v1/forget`), run by the plugin's author.
 * **Only if you opt in.** Honeill Update Log sends nothing until an administrator clicks "Allow" on the one-time notice (or turns it on in the plugin settings). It is off by default and can be turned off at any time.
-* **When it connects:** once shortly after you opt in, then once a week. When you opt out or delete the plugin, it asks for your site's data to be erased.
-* **What is sent:** the plugin name and version, a random ID created for your site, your site address, WordPress/PHP/database versions, site language, whether it is a multisite, the number of users, published posts, published pages and media items, the web server software, the active theme's name and the PHP memory limit. No personal data or content is sent.
-* **Feature counts, only with a separate yes:** how many changes and failed changes were logged in the past week, which alerts are switched on, whether a webhook and the weekly summary are set up, and how many days entries are kept. Never what changed, who changed it or the webhook address. Sites that agreed to usage statistics before feature counts existed are asked again, and send none unless they agree.
+* **When it connects:** once shortly after you opt in, then once a week. When you opt out or delete the plugin, it asks for your site's data to be erased, and keeps asking for up to a day if the request fails; anything not erased that way is deleted automatically after 12 months without a report.
+* **What is sent:** the plugin name and version, a random ID created for your site, your site address, WordPress/PHP/database versions, site language, whether it is a multisite, the number of users, published posts, published pages and media items, the web server type (for example Apache or nginx, without its version), the active theme's name and the PHP memory limit. Your site address can identify you or your business, so it is treated as personal data; no content, passwords or anything about your visitors is sent.
+* **Feature counts, only with a separate yes (asked as its own question after you allow usage statistics):** how many changes and failed changes were logged in the past week, which alerts are switched on, whether a webhook and the weekly summary are set up, and how many days entries are kept. Never what changed, who changed it or the webhook address. Sites that agreed to usage statistics before feature counts existed are asked again, and send none unless they agree.
 * **Privacy and terms:** https://plugin-telemetry.haydenoneill.co.uk/privacy
 
 == Installation ==
@@ -96,6 +96,16 @@ Only administrators can clear it, and clearing always leaves a "Log cleared" ent
 In its own table in your site's database. Deleting the plugin removes the table, on every site of a multisite network.
 
 == Changelog ==
+
+= 1.6.0 =
+* Security: the saved webhook address is never shown again after saving, like a password. Leave the field blank to keep it, paste a new one to replace it, or tick "Remove the saved webhook".
+* Security: plugin, theme and user names in alerts can no longer ping a whole Slack or Discord channel.
+* Privacy: the suggested privacy policy text now mentions that alerts send details to the chosen email addresses or chat channel.
+* Fixed: the weekly summary goes out on Monday at 8am in the site's own time zone, and covers the right days.
+* Fixed: exporting a very large log no longer risks running out of memory.
+* Fixed: searches containing "&" or "#" keep working on the second page of results.
+* Names: Site Health, Diagnostics and alert emails use the full "Honeill Update Log" name.
+* Usage statistics (opt-in only): the question now says plainly that your site address is sent, feature counts are asked as a question of their own, only the web server's name is sent (not its version), the PHP memory limit is reported correctly, a request to erase your data is retried until the server confirms it, and only one Honeill question shows per screen.
 
 = 1.5.1 =
 * Clearer FAQs, written for site owners.

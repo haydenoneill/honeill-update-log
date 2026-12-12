@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Honeill Update Log
  * Description: Know exactly what changed and when. Logs every plugin and theme install, update, activation, deactivation and deletion, and WordPress core updates — with who did it, the from/to version, and whether it worked — all viewable, filterable and exportable under Tools.
- * Version: 1.5.1
+ * Version: 1.6.0
  * Author: Hayden O'Neill
  * License: GPLv2 or later
  * License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -20,7 +20,7 @@ if (!defined('ABSPATH')) {
 
 final class Honeill_Update_Log
 {
-    const VERSION        = '1.5.1';
+    const VERSION        = '1.6.0';
     const TABLE          = 'honeill_update_log';
     const OPT_DB_VERSION = 'honeill_update_log_db_version';
     const OPT_SNAPSHOT   = 'honeill_update_log_versions';
@@ -715,7 +715,7 @@ final class Honeill_Update_Log
         $content = '<p class="privacy-policy-tutorial">' . esc_html__('Honeill Update Log keeps an audit log of changes to plugins, themes and WordPress itself. It records the display name and user ID of the logged-in user who made each change. It records nothing about visitors. If you turn on alerts, those details are also sent to the email addresses and webhook you choose (for example a Slack channel), so mention that service if you use one.', 'honeill-update-log') . '</p>'
             . '<p><strong class="privacy-policy-tutorial">' . esc_html__('Suggested text:', 'honeill-update-log') . ' </strong>'
             /* translators: %d: number of days entries are kept. */
-            . esc_html(sprintf(__('If you have an account on this site and install, update, activate, deactivate or delete a plugin or theme, or update WordPress, we record your name, your user ID, what changed and when, so we can keep the site secure and work out what caused a problem. These records stay on this site and are deleted after %d days. You can ask for them to be exported, or for your name to be removed from them.', 'honeill-update-log'), self::retention_days())) . '</p>';
+            . esc_html(sprintf(__('If you have an account on this site and install, update, activate, deactivate or delete a plugin or theme, or update WordPress, we record your name, your user ID, what changed and when, so we can keep the site secure and work out what caused a problem. These records stay on this site and are deleted after %d days. If alerts are switched on, details of each change (including your name) are also emailed to the addresses the site chooses or posted to its chosen chat channel, where they are kept under those services\' own rules. You can ask for the records on this site to be exported, or for your name to be removed from them.', 'honeill-update-log'), self::retention_days())) . '</p>';
         wp_add_privacy_policy_content(__('Honeill Update Log', 'honeill-update-log'), wp_kses_post($content));
     }
 
@@ -998,7 +998,7 @@ final class Honeill_Update_Log
         foreach ($active as $name => $value) {
             echo '<input type="hidden" name="' . esc_attr($name) . '" value="' . esc_attr((string) $value) . '">';
         }
-        submit_button($active ? __('Export these entries (CSV)', 'honeill-update-log') : __('Export CSV', 'honeill-update-log'), 'secondary', 'submit', false);
+        submit_button($active ? __('Export these entries (CSV)', 'honeill-update-log') : __('Export CSV', 'honeill-update-log'), 'secondary', 'submit', false, array('id' => 'honeill-ul-export'));
         echo '</form>';
 
         if (self::can_clear()) {
@@ -1006,7 +1006,7 @@ final class Honeill_Update_Log
             wp_nonce_field('honeill_update_log_clear');
             echo '<input type="hidden" name="action" value="honeill_update_log_clear">';
             echo '<input type="hidden" name="network" value="' . (is_network_admin() ? '1' : '0') . '">';
-            submit_button(__('Clear log', 'honeill-update-log'), 'delete', 'submit', false);
+            submit_button(__('Clear log', 'honeill-update-log'), 'delete', 'submit', false, array('id' => 'honeill-ul-clear'));
             echo '</form>';
         }
         echo '</div>';
@@ -1056,7 +1056,7 @@ final class Honeill_Update_Log
         $pages = (int) ceil($result['total'] / self::PER_PAGE);
         if ($pages > 1) {
             $links = paginate_links(array(
-                'base'    => add_query_arg('paged', '%#%', self::page_url($active)),
+                'base'    => add_query_arg('paged', '%#%', self::page_url(array_map('rawurlencode', $active))), // a search with & or # must survive onto page 2
                 'format'  => '',
                 'current' => $paged,
                 'total'   => $pages,
@@ -1141,8 +1141,15 @@ final class Honeill_Update_Log
         echo '</select><p class="description">' . esc_html__('Changes made together, like a bulk update, arrive as one message.', 'honeill-update-log') . '</p></td></tr>';
         echo '<tr><th scope="row"><label for="honeill-ul-emails">' . esc_html__('Email to', 'honeill-update-log') . '</label></th><td><input id="honeill-ul-emails" name="emails" type="text" class="honeill-ul-field" value="' . esc_attr((string) get_option($n::OPT_EMAILS, '')) . '" placeholder="' . esc_attr((string) get_option('admin_email')) . '" aria-describedby="honeill-ul-emails-help">';
         echo '<p class="description" id="honeill-ul-emails-help">' . esc_html__('Separate addresses with commas. Leave empty to use the site\'s admin email.', 'honeill-update-log') . '</p></td></tr>';
-        echo '<tr><th scope="row"><label for="honeill-ul-webhook">' . esc_html__('Webhook (optional)', 'honeill-update-log') . '</label></th><td><input id="honeill-ul-webhook" name="webhook" type="url" class="honeill-ul-field" value="' . esc_attr((string) get_option($n::OPT_WEBHOOK, '')) . '" placeholder="https://hooks.slack.com/services/…" aria-describedby="honeill-ul-webhook-help">';
-        echo '<p class="description" id="honeill-ul-webhook-help">' . esc_html__('A Slack or Discord incoming webhook, or any https address that accepts JSON. Keep it private: anyone with it can post to your channel.', 'honeill-update-log') . '</p></td></tr>';
+        // Write-only, like a password: the saved address is never sent back to the browser.
+        $saved_hook = (string) get_option($n::OPT_WEBHOOK, '');
+        $hook_hint  = $saved_hook !== '' ? (string) wp_parse_url($saved_hook, PHP_URL_HOST) . '/…' . substr($saved_hook, -4) : 'https://hooks.slack.com/services/…';
+        echo '<tr><th scope="row"><label for="honeill-ul-webhook">' . esc_html__('Webhook (optional)', 'honeill-update-log') . '</label></th><td><input id="honeill-ul-webhook" name="webhook" type="url" class="honeill-ul-field" value="" autocomplete="off" placeholder="' . esc_attr($hook_hint) . '" aria-describedby="honeill-ul-webhook-help">';
+        echo '<p class="description" id="honeill-ul-webhook-help">' . esc_html($saved_hook !== '' ? __('A webhook is saved. Leave this blank to keep it, or paste a new address to replace it. Keep it private: anyone with it can post to your channel.', 'honeill-update-log') : __('A Slack or Discord incoming webhook, or any https address that accepts JSON. Keep it private: anyone with it can post to your channel.', 'honeill-update-log')) . '</p>';
+        if ($saved_hook !== '') {
+            echo '<p><label><input type="checkbox" name="webhook_remove" value="1"> ' . esc_html__('Remove the saved webhook', 'honeill-update-log') . '</label></p>';
+        }
+        echo '</td></tr>';
         echo '<tr><th scope="row">' . esc_html__('Weekly summary', 'honeill-update-log') . '</th><td><label><input type="checkbox" name="weekly" value="1"' . checked(get_option($n::OPT_WEEKLY), '1', false) . '> ' . esc_html__('Email a summary every Monday morning (skipped when nothing changed)', 'honeill-update-log') . '</label></td></tr>';
         echo '</table>';
         echo '<div class="honeill-ul-buttons">';
@@ -1163,7 +1170,9 @@ final class Honeill_Update_Log
         $mode    = isset($_POST['notify']) ? sanitize_key(wp_unslash($_POST['notify'])) : 'off';
         $emails  = isset($_POST['emails']) ? implode(', ', $n::parse_emails(sanitize_text_field(wp_unslash($_POST['emails'])))) : '';
         $raw     = isset($_POST['webhook']) ? trim(esc_url_raw(wp_unslash($_POST['webhook']))) : '';
-        $webhook = $n::clean_webhook($raw);
+        $remove  = !empty($_POST['webhook_remove']);
+        // Blank keeps the saved webhook (it is never shown, so the field is always blank); "Remove" clears it.
+        $webhook = $remove ? '' : ($raw === '' ? (string) get_option($n::OPT_WEBHOOK, '') : $n::clean_webhook($raw));
         $weekly  = empty($_POST['weekly']) ? '' : '1';
         $test    = isset($_POST['test']);
         $network = !empty($_POST['network']);
@@ -1171,7 +1180,9 @@ final class Honeill_Update_Log
 
         update_option($n::OPT_MODE, in_array($mode, array('off', 'failures', 'all'), true) ? $mode : 'off', false);
         update_option($n::OPT_EMAILS, $emails, false);
-        update_option($n::OPT_WEBHOOK, $webhook, false);
+        if ($remove || $raw === '' || $webhook !== '') {
+            update_option($n::OPT_WEBHOOK, $webhook, false); // a refused new address keeps the old one
+        }
         update_option($n::OPT_WEEKLY, $weekly, false);
         $n::sync_schedule();
 
@@ -1182,7 +1193,9 @@ final class Honeill_Update_Log
             } else {
                 $user = wp_get_current_user();
                 /* translators: %s: person who sent the test. */
-                $result = $n::send(__('Test alert from Honeill Update Log', 'honeill-update-log'), array(sprintf(__('This is a test, sent by %s. Alerts are working.', 'honeill-update-log'), $user->display_name)));
+                /* translators: %s: name of the person who sent the test. */
+                $test_line = sprintf(__('This is a test, sent by %s. Alerts are working.', 'honeill-update-log'), $user->display_name);
+                $result = $n::send(__('Test alert from Honeill Update Log', 'honeill-update-log'), array($test_line));
                 $notice = $result['failed'] === 0 ? 'test_sent' : ($result['sent'] > 0 ? 'test_partial' : 'test_failed');
             }
         }
@@ -1203,7 +1216,7 @@ final class Honeill_Update_Log
         $setting = get_option('honeill_update_log_log_level', array());
         $names   = array(1 => __('Error', 'honeill-update-log'), 2 => __('Warning', 'honeill-update-log'), 3 => __('Info', 'honeill-update-log'), 4 => __('Debug', 'honeill-update-log'));
 
-        echo '<p>' . esc_html__('What Update Log itself has been doing: problems writing to the log, alerts sent or refused, and clean-ups. The changes to your site are on the Log tab.', 'honeill-update-log') . '</p>';
+        echo '<p>' . esc_html__('What Honeill Update Log itself has been doing: problems writing to the log, alerts sent or refused, and clean-ups. The changes to your site are on the Log tab.', 'honeill-update-log') . '</p>';
         if (self::can_change_settings()) {
             echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '">';
             wp_nonce_field('honeill_update_log_diagnostics', '_honeill_ul_level_nonce');
@@ -1285,7 +1298,7 @@ final class Honeill_Update_Log
     public static function site_health_tests(array $tests): array
     {
         $tests['direct']['honeill_update_log'] = array(
-            'label' => __('Update Log', 'honeill-update-log'),
+            'label' => __('Honeill Update Log', 'honeill-update-log'),
             'test'  => array(__CLASS__, 'site_health'),
         );
         return $tests;
@@ -1297,7 +1310,7 @@ final class Honeill_Update_Log
         $result = array(
             'label'       => __('Changes to plugins, themes and WordPress are being logged', 'honeill-update-log'),
             'status'      => 'good',
-            'badge'       => array('label' => __('Update Log', 'honeill-update-log'), 'color' => 'blue'),
+            'badge'       => array('label' => __('Honeill Update Log', 'honeill-update-log'), 'color' => 'blue'),
             'description' => '<p>' . esc_html__('Honeill Update Log is recording installs, updates, activations and deletions.', 'honeill-update-log') . '</p>',
             'actions'     => '<p><a href="' . esc_url(admin_url('tools.php?page=' . self::PAGE)) . '">' . esc_html__('View the log', 'honeill-update-log') . '</a></p>',
             'test'        => 'honeill_update_log',
@@ -1305,13 +1318,13 @@ final class Honeill_Update_Log
         $errors = Honeill_Update_Log_Logger::count_since(Honeill_Update_Log_Logger::ERROR, time() - DAY_IN_SECONDS);
         if (get_option(self::OPT_DB_VERSION) !== self::DB_VERSION) {
             $result['status']      = 'critical';
-            $result['label']       = __('Update Log can\'t record changes: its table is missing', 'honeill-update-log');
+            $result['label']       = __('Honeill Update Log can\'t record changes: its table is missing', 'honeill-update-log');
             $result['description'] = '<p>' . esc_html__('The log table couldn\'t be created. The Diagnostics tab has the database error to show your host.', 'honeill-update-log') . '</p>';
             $result['actions']     = '<p><a href="' . esc_url(admin_url('tools.php?page=' . self::PAGE . '&tab=diagnostics')) . '">' . esc_html__('Open Diagnostics', 'honeill-update-log') . '</a></p>';
         } elseif ($errors > 0) {
             $result['status'] = 'recommended';
             /* translators: %d: number of errors. */
-            $result['label']       = sprintf(_n('Update Log hit %d problem in the last 24 hours', 'Update Log hit %d problems in the last 24 hours', $errors, 'honeill-update-log'), $errors);
+            $result['label']       = sprintf(_n('Honeill Update Log hit %d problem in the last 24 hours', 'Honeill Update Log hit %d problems in the last 24 hours', $errors, 'honeill-update-log'), $errors);
             $result['description'] = '<p>' . esc_html__('For example an alert that couldn\'t be sent. The Diagnostics tab explains what happened and what to do.', 'honeill-update-log') . '</p>';
             $result['actions']     = '<p><a href="' . esc_url(admin_url('tools.php?page=' . self::PAGE . '&tab=diagnostics')) . '">' . esc_html__('Open Diagnostics', 'honeill-update-log') . '</a></p>';
         }
@@ -1366,7 +1379,6 @@ final class Honeill_Update_Log
 
         // phpcs:ignore WordPress.Security.NonceVerification.Missing -- verified by check_admin_referer() above; sanitised by clean_filters().
         $filters = self::clean_filters(wp_unslash($_POST));
-        $result  = self::query($filters, self::max_rows());
 
         nocache_headers();
         header('Content-Type: text/csv; charset=utf-8');
@@ -1376,18 +1388,28 @@ final class Honeill_Update_Log
         $out = fopen('php://output', 'w');
         // Explicit separator/enclosure/escape: RFC 4180 output, and no PHP 8.4 deprecation notice.
         fputcsv($out, array('Logged at (UTC)', 'Event', 'Type', 'Item', 'File or folder', 'From', 'To', 'Success', 'By'), ',', '"', '');
-        foreach ($result['rows'] as $row) {
-            fputcsv($out, array(
-                $row->logged_at,
-                $row->event,
-                $row->item_type,
-                self::csv_safe($row->item_name),
-                self::csv_safe($row->item_slug),
-                self::csv_safe($row->version_from),
-                self::csv_safe($row->version_to),
-                $row->success ? 'yes' : 'no',
-                self::csv_safe($row->user_name),
-            ), ',', '"', '');
+        // In pages of 1,000 rows, so a large log never has to fit in memory at once.
+        for ($offset = 0; $offset < self::max_rows(); $offset += 1000) {
+            $rows = self::query($filters, min(1000, self::max_rows() - $offset), $offset)['rows'];
+            if (!$rows) {
+                break;
+            }
+            foreach ($rows as $row) {
+                fputcsv($out, array(
+                    $row->logged_at,
+                    $row->event,
+                    $row->item_type,
+                    self::csv_safe($row->item_name),
+                    self::csv_safe($row->item_slug),
+                    self::csv_safe($row->version_from),
+                    self::csv_safe($row->version_to),
+                    $row->success ? 'yes' : 'no',
+                    self::csv_safe($row->user_name),
+                ), ',', '"', '');
+            }
+            if (count($rows) < 1000) {
+                break;
+            }
         }
         fclose($out);
         // phpcs:enable WordPress.WP.AlternativeFunctions
@@ -1536,7 +1558,9 @@ if (defined('WP_CLI') && WP_CLI) {
 }
 
 require_once __DIR__ . '/includes/telemetry.php';
-Honeill_Update_Log_Telemetry::boot(__FILE__, Honeill_Update_Log::VERSION, array('tools_page_honeill-update-log'), __('how many changes and failed changes were logged in the past week, which alerts are switched on, and how long entries are kept', 'honeill-update-log'));
+Honeill_Update_Log_Telemetry::boot(__FILE__, Honeill_Update_Log::VERSION, array('tools_page_honeill-update-log'), static function () {
+    return __('how many changes and failed changes were logged in the past week, which alerts are switched on (email, a webhook and the weekly summary), and how long entries are kept', 'honeill-update-log');
+});
 add_filter('honeill_update_log_telemetry_metrics', array('Honeill_Update_Log', 'telemetry_metrics'));
 require_once __DIR__ . '/includes/logger.php';
 Honeill_Update_Log_Logger::boot(static function () {

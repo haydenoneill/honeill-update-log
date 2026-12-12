@@ -164,8 +164,13 @@ $N::queue(array('item_name' => 'Akismet', 'success' => 0) + $row);
 do_action('shutdown');
 check('a bulk update sends ONE email', count($GLOBALS['mails']), 1);
 check('…listing every change', substr_count($GLOBALS['mails'][0]['body'], "\n") >= 3 && strpos($GLOBALS['mails'][0]['body'], 'Akismet') !== false, true);
-check('…with a subject that leads with the failure', $GLOBALS['mails'][0]['subject'], '[Update Log] 1 change failed on Test Site');
-check('and ONE webhook post, in Slack and Discord formats', array(count($GLOBALS['posts']), array_keys(json_decode($GLOBALS['posts'][0]['body'], true))), array(1, array('text', 'content')));
+check('…with a subject that leads with the failure', $GLOBALS['mails'][0]['subject'], '[Honeill Update Log] 1 change failed on Test Site');
+check('and ONE webhook post, in Slack and Discord formats', array(count($GLOBALS['posts']), array_keys(json_decode($GLOBALS['posts'][0]['body'], true))), array(1, array('text', 'content', 'allowed_mentions')));
+$hook = json_decode($GLOBALS['posts'][0]['body'], true);
+check('the webhook never pings anyone on Discord', $hook['allowed_mentions'], array('parse' => array()));
+$N::send('Test', array('Updated <!channel> Evil (plugin), by @everyone'));
+$hook = json_decode(end($GLOBALS['posts'])['body'], true);
+check('a plugin name can\'t ping a Slack channel', strpos($hook['text'], '<!channel>') === false && strpos($hook['text'], '&lt;!channel&gt;') !== false, true);
 // The plugin boots the logger with the webhook as a secret (see the bottom of honeill-update-log.php).
 preg_match("/Honeill_Update_Log_Logger::boot\\((static function \\(\\) \\{.*?\\})\\);/s", file_get_contents(__DIR__ . '/../honeill-update-log.php'), $m);
 Honeill_Update_Log_Logger::boot(eval('return ' . $m[1] . ';'));

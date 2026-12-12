@@ -24,6 +24,17 @@ function honeill_update_log_uninstall_site()
             'body'    => wp_json_encode(array('install_id' => $install_id, 'plugin' => 'honeill-update-log')),
         ));
     }
+    // An erase request that hadn't been confirmed yet is sent once more.
+    $honeill_pending = get_option('honeill_update_log_telemetry_forget', array());
+    if (is_array($honeill_pending) && !empty($honeill_pending['id']) && $honeill_pending['id'] !== $install_id) {
+        wp_safe_remote_post('https://plugin-telemetry.haydenoneill.co.uk/api/v1/forget', array(
+            'timeout' => 5,
+            'headers' => array('Content-Type' => 'application/json'),
+            'body'    => wp_json_encode(array('install_id' => (string) $honeill_pending['id'], 'plugin' => 'honeill-update-log')),
+        ));
+    }
+    delete_option('honeill_update_log_telemetry_forget');
+    wp_clear_scheduled_hook('honeill_update_log_telemetry_forget');
 
     delete_option('honeill_update_log_db_version');
     delete_option('honeill_update_log_versions');

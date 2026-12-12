@@ -140,7 +140,7 @@ final class Honeill_Update_Log_Notifications
         $to = self::recipients();
         if ($to) {
             /* translators: %s: subject line. */
-            $ok = wp_mail($to, sprintf(__('[Update Log] %s', 'honeill-update-log'), $subject), $body);
+            $ok = wp_mail($to, sprintf(__('[Honeill Update Log] %s', 'honeill-update-log'), $subject), $body);
             if ($ok) {
                 $sent++;
                 Honeill_Update_Log_Logger::info('email_sent', __('Alert email sent.', 'honeill-update-log'), array('recipients' => count($to), 'lines' => count($lines)));
@@ -155,8 +155,14 @@ final class Honeill_Update_Log_Notifications
             $response = wp_safe_remote_post($url, array(
                 'timeout' => 5,
                 'headers' => array('Content-Type' => 'application/json'),
-                // "text" for Slack and most services, "content" for Discord.
-                'body'    => (string) wp_json_encode(array('text' => $body, 'content' => substr($body, 0, 1900))),
+                // "text" for Slack and most services, "content" for Discord. Plugin and user names come from
+                // outside, so they must never ping a channel: Slack's control characters are escaped and
+                // Discord is told to ignore every mention.
+                'body'    => (string) wp_json_encode(array(
+                    'text'             => strtr($body, array('&' => '&amp;', '<' => '&lt;', '>' => '&gt;')),
+                    'content'          => function_exists('mb_strcut') ? mb_strcut($body, 0, 1900, 'UTF-8') : substr($body, 0, 1900),
+                    'allowed_mentions' => array('parse' => array()),
+                )),
             ));
             $code = is_wp_error($response) ? 0 : (int) wp_remote_retrieve_response_code($response);
             if ($code >= 200 && $code < 300) {
@@ -178,7 +184,9 @@ final class Honeill_Update_Log_Notifications
     {
         $scheduled = wp_next_scheduled(self::CRON_WEEKLY);
         if (get_option(self::OPT_WEEKLY) === '1' && !$scheduled) {
-            wp_schedule_event(strtotime('next monday 08:00', time()) ?: time() + WEEK_IN_SECONDS, 'weekly', self::CRON_WEEKLY);
+            // Monday 08:00 in the site's own time zone, not the server's UTC.
+            $next = (new DateTimeImmutable('next monday 08:00', wp_timezone()))->getTimestamp();
+            wp_schedule_event($next, 'weekly', self::CRON_WEEKLY);
         } elseif (get_option(self::OPT_WEEKLY) !== '1' && $scheduled) {
             wp_clear_scheduled_hook(self::CRON_WEEKLY);
         }
@@ -187,7 +195,7 @@ final class Honeill_Update_Log_Notifications
     /** The weekly summary email: everything from the last 7 days, or nothing if nothing changed. */
     public static function send_weekly(): void
     {
-        $filters = Honeill_Update_Log::clean_filters(array('from' => gmdate('Y-m-d', time() - WEEK_IN_SECONDS)));
+        $filters = Honeill_Update_Log::clean_filters(array('from' => wp_date('Y-m-d', time() - WEEK_IN_SECONDS))); // the filters take the site's local dates
         $result  = Honeill_Update_Log::query($filters, 100);
         if (empty($result['rows'])) {
             Honeill_Update_Log_Logger::info('weekly_skipped', __('No changes in the last week, so no summary was sent.', 'honeill-update-log'));
@@ -207,7 +215,8 @@ final class Honeill_Update_Log_Notifications
         }
         /* translators: 1: number of changes, 2: site name. */
         $subject = sprintf(_n('%1$d change on %2$s this week', '%1$d changes on %2$s this week', (int) $result['total'], 'honeill-update-log'), (int) $result['total'], self::site_name());
-        $ok = wp_mail($to, sprintf('[Update Log] %s', $subject), $subject . "\n\n" . implode("\n", $lines) . "\n\n" . admin_url('tools.php?page=' . Honeill_Update_Log::PAGE));
+        /* translators: %s: subject line. */
+        $ok = wp_mail($to, sprintf(__('[Honeill Update Log] %s', 'honeill-update-log'), $subject), $subject . "\n\n" . implode("\n", $lines) . "\n\n" . admin_url('tools.php?page=' . Honeill_Update_Log::PAGE));
         if ($ok) {
             Honeill_Update_Log_Logger::info('weekly_sent', __('Weekly summary sent.', 'honeill-update-log'), array('entries' => (int) $result['total']));
         } else {
