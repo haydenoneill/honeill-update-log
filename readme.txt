@@ -25,7 +25,7 @@ For every event it records:
 
 View the log under **Tools → Honeill Update Log**. Filter it by event, type, person and date range, search it, page through it, and export what you're looking at to CSV. A "Recent plugin and theme changes" widget on the Dashboard shows the latest five. On multisite, the network admin has its own view under **Settings → Honeill Update Log**. Old entries are pruned automatically, after a period you choose.
 
-**Alerts:** get an email, or a message in Slack, Discord or any webhook, when something changes or only when an update fails. Changes made together, like a bulk update, arrive as one message. You can also get a weekly summary email every Monday. Set it up on the Settings tab, and use "Save and send a test" to check it works.
+**Alerts:** get an email, or a message in Slack, Discord or any webhook, when something changes or only when an update fails. Changes made together, like a bulk update, arrive as one message. You can also get a weekly summary email every Monday at 8am in your site's time zone. Set it up on the Settings tab, and use "Save and send a test" to check it works. Once saved, the webhook address is never shown on screen again, so it can't be read over your shoulder or copied from the page.
 
 **Diagnostics:** if the plugin itself has a problem, such as a database write that failed or an alert that couldn't be sent, it's recorded on the Diagnostics tab and flagged in Site Health. You choose how much detail to record, and debug detail switches itself off after 24 hours.
 
