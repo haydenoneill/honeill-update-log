@@ -20,11 +20,11 @@ For every plugin, theme and core event:
 - whether it succeeded, judged per plugin even in bulk updates
 - who did it, or "Auto-update / system" for unattended runs
 
-View the log under **Tools → Honeill Update Log**. Filter by event, type, person and date range, search, page through results, and export what the filters show to CSV (formula injection is neutralised). There's a Dashboard widget with the latest five changes, a network admin view on multisite, and WP-CLI (`wp honeill-update-log list`, `wp honeill-update-log prune`). By default the newest 5,000 entries are kept and anything older than a year is pruned daily; both limits can be changed.
+View the log under **Tools → Honeill Update Log**. Filter by event, type, person and date range, search, page through results, and export what the filters show to CSV (streamed in pages, so large logs don't run out of memory; formula injection is neutralised). There's a Dashboard widget with the latest five changes, a network admin view on multisite, and WP-CLI (`wp honeill-update-log list`, `wp honeill-update-log prune`). By default the newest 5,000 entries are kept and anything older than a year is pruned daily; both limits can be changed.
 
 ## Alerts
 
-Settings tab → **Alerts**: off, failed changes only, or every change, by email (comma-separated list, or the site admin email) and/or a webhook (Slack, Discord or any https address that accepts JSON; the body carries both `text` and `content`). Entries logged in the same request are batched into one message on `shutdown`, so a bulk update sends one alert. Optional weekly summary every Monday (`honeill_update_log_weekly_summary` cron), skipped when nothing changed. Code: `includes/notifications.php`.
+Settings tab → **Alerts**: off, failed changes only, or every change, by email (comma-separated list, or the site admin email) and/or a webhook (Slack, Discord or any https address that accepts JSON; the body carries both `text` and `content`). Entries logged in the same request are batched into one message on `shutdown`, so a bulk update sends one alert. Messages start with "[Honeill Update Log]", Slack text is escaped and Discord messages can't ping anyone. The webhook field is write-only: the saved address is never shown again, leaving it blank keeps it, and "Remove the saved webhook" clears it. Optional weekly summary every Monday at 08:00 in the site's time zone (`honeill_update_log_weekly_summary` cron), covering the past seven days and skipped when nothing changed. Code: `includes/notifications.php`.
 
 ## Diagnostics
 
@@ -49,7 +49,7 @@ Never renamed or removed in a minor release; `tests/run.php` fails if one change
 
 The log stays in one custom table (`{prefix}honeill_update_log`) in your own database. It only leaves your site if you turn on alerts, and then only to the addresses and webhook you choose. The other outside connection is the opt-in usage statistics below.
 
-The log records administrators' names and user IDs, so it works with WordPress's privacy tools: suggested policy text, personal data export, and erasure (the name becomes "Deleted user"; the entry is kept).
+The log records administrators' names and user IDs, so it works with WordPress's privacy tools: suggested policy text (which also covers alerts), personal data export, and erasure (the name becomes "Deleted user"; the entry is kept). Erasure works for people who still have an account; once an account is deleted, its name stays on older entries until they reach the end of the retention period.
 
 ## Hardening
 
@@ -62,7 +62,7 @@ The log records administrators' names and user IDs, so it works with WordPress's
 
 ## Usage statistics (opt-in)
 
-The plugin can send basic, non-personal site information (site address, WordPress/PHP/database versions, language, theme, web server, memory limit, and user/post/page/media counts) to its author once a week, **only if an administrator opts in**. It's off by default, can be turned off at any time in the plugin settings, and opting out or deleting the plugin erases the site's data. Details: <https://plugin-telemetry.haydenoneill.co.uk/privacy>. The code is in `includes/telemetry.php`.
+Off by default, and nothing is sent until an administrator says yes. Then, once a week, the plugin sends its author basic site information: the plugin version, a random ID for the site, the site address, WordPress/PHP/database versions, language, whether it's a multisite, user/post/page/media counts, the web server's name (without its version), the theme name and the PHP memory limit. The site address can identify a person or business, so it's treated as personal data. Counts of what the plugin itself has done are a separate question with their own yes, and never include content. Opting out or deleting the plugin asks for the site's data to be erased, retrying for up to a day; anything left is deleted after 12 months without a report. Full details: the External services section of `readme.txt` and <https://plugin-telemetry.haydenoneill.co.uk/privacy>. The code is in `includes/telemetry.php`.
 
 ## Development
 
