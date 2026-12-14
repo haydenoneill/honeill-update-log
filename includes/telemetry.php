@@ -149,7 +149,7 @@ final class Honeill_Update_Log_Telemetry
             echo '<strong>' . esc_html__('Help improve Honeill Update Log?', 'honeill-update-log') . '</strong> ';
             echo esc_html__('Allow it to send some site information to its author once a week: your site address (which can identify you or your business), WordPress, PHP and database versions, language, theme, web server type, memory limit, and how many users, posts, pages and media items the site has. No content, passwords or anything about your visitors is sent. You can turn this off at any time in the plugin settings, and your data is then deleted.', 'honeill-update-log');
         }
-        echo ' <a href="' . esc_url(self::PRIVACY_URL) . '" target="_blank" rel="noopener">' . esc_html__('What is sent and why', 'honeill-update-log') . '</a></p><p style="display:flex;flex-wrap:wrap;gap:8px">';
+        echo ' <a href="' . esc_url(self::PRIVACY_URL) . '" target="_blank" rel="noopener">' . esc_html__('What is sent and why', 'honeill-update-log') . ' <span class="screen-reader-text">' . esc_html__('(opens in a new tab)', 'honeill-update-log') . '</span></a></p><div style="display:flex;flex-wrap:wrap;gap:8px;margin:0.5em 0">'; // a div, not a p: a form can't sit inside a p
         if ($question === 'counts') {
             self::button('counts', __('Share counts', 'honeill-update-log'), 'button-primary');
             self::button('nocounts', __('Keep basic only', 'honeill-update-log'), 'button-secondary');
@@ -157,7 +157,7 @@ final class Honeill_Update_Log_Telemetry
             self::button('yes', __('Allow', 'honeill-update-log'), 'button-primary');
             self::button('no', __('No thanks', 'honeill-update-log'), 'button-secondary');
         }
-        echo '</p></div>';
+        echo '</div></div>';
     }
 
     /**
@@ -186,7 +186,7 @@ final class Honeill_Update_Log_Telemetry
         } else {
             self::button('basic', __('Turn on', 'honeill-update-log'), 'button-secondary');
         }
-        echo '<a href="' . esc_url(self::PRIVACY_URL) . '" target="_blank" rel="noopener">' . esc_html__('What is sent and why', 'honeill-update-log') . '</a></div>';
+        echo '<a href="' . esc_url(self::PRIVACY_URL) . '" target="_blank" rel="noopener">' . esc_html__('What is sent and why', 'honeill-update-log') . ' <span class="screen-reader-text">' . esc_html__('(opens in a new tab)', 'honeill-update-log') . '</span></a></div>';
         if ($on && self::has_counts()) {
             $counts = self::shares_counts();
             /* translators: %s: what the feature counts are. */
