@@ -57,6 +57,7 @@ function honeill_update_log_uninstall_site()
     wp_clear_scheduled_hook('honeill_update_log_prune');
     wp_clear_scheduled_hook('honeill_update_log_telemetry_send');
     wp_clear_scheduled_hook('honeill_update_log_weekly_summary');
+    wp_unschedule_hook('honeill_update_log_send_alert');
 }
 
 if (is_multisite()) {

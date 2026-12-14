@@ -7,6 +7,7 @@
 define('ABSPATH', __DIR__ . '/');
 define('DAY_IN_SECONDS', 86400);
 define('HOUR_IN_SECONDS', 3600);
+define('MINUTE_IN_SECONDS', 60);
 define('WEEK_IN_SECONDS', 604800);
 
 $GLOBALS['actions'] = array();
@@ -31,15 +32,26 @@ function is_email($e) { return (bool) filter_var($e, FILTER_VALIDATE_EMAIL); }
 function esc_url_raw($u, $protocols = null) { $scheme = strtolower((string) parse_url((string) $u, PHP_URL_SCHEME)); return $protocols && !in_array($scheme, $protocols, true) ? '' : (string) $u; }
 function wp_http_validate_url($u) { return filter_var($u, FILTER_VALIDATE_URL) && !preg_match('#//(localhost|127\.|10\.)#', $u) ? $u : false; }
 function wp_mail($to, $subject, $body) { $GLOBALS['mails'][] = compact('to', 'subject', 'body'); return true; }
-function wp_safe_remote_post($url, $args) { $GLOBALS['posts'][] = array('url' => $url) + $args; return array('response' => array('code' => 200)); }
+function wp_safe_remote_post($url, $args) { $GLOBALS['posts'][] = array('url' => $url) + $args; return array('response' => array('code' => $GLOBALS['webhook_status'])); }
 function wp_remote_retrieve_response_code($r) { return $r['response']['code']; }
 final class WP_Error { private $c; public function __construct($c = '') { $this->c = $c; } public function get_error_code() { return $this->c; } public function get_error_message() { return $this->c; } }
 function is_wp_error($x) { return $x instanceof WP_Error; }
 function wp_json_encode($v, $f = 0) { return json_encode($v, $f); }
 function wp_hash($s) { return hash('sha256', 'salt' . $s); }
+$GLOBALS['cron'] = array();
+$GLOBALS['in_cron'] = false;
+$GLOBALS['webhook_status'] = 200;
 function wp_next_scheduled() { return false; }
 function wp_schedule_event() { return true; }
+function wp_schedule_single_event($time, $hook, $args = array()) { $GLOBALS['cron'][] = compact('time', 'hook', 'args'); return true; }
 function wp_clear_scheduled_hook() { return 0; }
+function wp_get_scheduled_event() { return false; }
+function _get_cron_array() { return array(); }
+function wp_doing_cron() { return $GLOBALS['in_cron']; }
+function spawn_cron() { $GLOBALS['spawned'] = true; }
+function wp_generate_uuid4() { return uniqid('', true); }
+function plugin_basename($f) { return basename(dirname($f)) . '/' . basename($f); }
+function wp_timezone() { return new DateTimeZone('Europe/London'); }
 function current_time() { return '2026-12-11 21:00:00'; }
 function get_current_user_id() { return 0; }
 final class Fake_WPDB
@@ -162,6 +174,11 @@ $GLOBALS['options']['honeill_update_log_notify_webhook'] = 'https://hooks.slack.
 $N::queue($row);
 $N::queue(array('item_name' => 'Akismet', 'success' => 0) + $row);
 do_action('shutdown');
+check('alerts are not sent during the request', array(count($GLOBALS['mails']), count($GLOBALS['posts'])), array(0, 0));
+check('…but queued as ONE background job, and cron is nudged', array(count($GLOBALS['cron']), $GLOBALS['cron'][0]['hook'] ?? '', !empty($GLOBALS['spawned'])), array(1, 'honeill_update_log_send_alert', true));
+$job = $GLOBALS['cron'][0]['args'][0];
+$GLOBALS['cron'] = array();
+$N::deliver($job);
 check('a bulk update sends ONE email', count($GLOBALS['mails']), 1);
 check('…listing every change', substr_count($GLOBALS['mails'][0]['body'], "\n") >= 3 && strpos($GLOBALS['mails'][0]['body'], 'Akismet') !== false, true);
 check('…with a subject that leads with the failure', $GLOBALS['mails'][0]['subject'], '[Honeill Update Log] 1 change failed on Test Site');
@@ -171,6 +188,39 @@ check('the webhook never pings anyone on Discord', $hook['allowed_mentions'], ar
 $N::send('Test', array('Updated <!channel> Evil (plugin), by @everyone'));
 $hook = json_decode(end($GLOBALS['posts'])['body'], true);
 check('a plugin name can\'t ping a Slack channel', strpos($hook['text'], '<!channel>') === false && strpos($hook['text'], '&lt;!channel&gt;') !== false, true);
+// Retries: only the channel that failed is tried again, and the last try gives up.
+$GLOBALS['mails'] = array();
+$GLOBALS['posts'] = array();
+$GLOBALS['webhook_status'] = 500;
+$N::deliver($job);
+check('a refused webhook is retried, the delivered email isn\'t resent', array(count($GLOBALS['cron']), $GLOBALS['cron'][0]['args'][0]['channels'] ?? null, $GLOBALS['cron'][0]['args'][0]['attempt'] ?? null), array(1, array('webhook'), 2));
+check('…5 minutes later', $GLOBALS['cron'][0]['time'] - time() >= 299 && $GLOBALS['cron'][0]['time'] - time() <= 301, true);
+$retry = $GLOBALS['cron'][0]['args'][0];
+$GLOBALS['cron'] = array();
+$GLOBALS['mails'] = array();
+$N::deliver($retry);
+check('the retry sends only the webhook', array(count($GLOBALS['mails']), count($GLOBALS['posts'])), array(0, 2));
+$GLOBALS['cron'] = array();
+$N::deliver(array('attempt' => 4) + $retry);
+check('after the fourth try it gives up', count($GLOBALS['cron']), 0);
+$GLOBALS['webhook_status'] = 200;
+
+// Changes to this plugin itself (deactivating or deleting it) can't wait for a cron that won't run.
+$GLOBALS['mails'] = array();
+$N::queue(array('event' => 'deactivate', 'item_slug' => basename(dirname(__DIR__)) . '/honeill-update-log.php', 'item_name' => 'Honeill Update Log') + $row);
+do_action('shutdown');
+check('deactivating Update Log itself alerts straight away', array(count($GLOBALS['mails']), count($GLOBALS['cron'])), array(1, 0));
+$GLOBALS['mails'] = array();
+$GLOBALS['in_cron'] = true;
+$N::queue($row);
+do_action('shutdown');
+$GLOBALS['in_cron'] = false;
+check('inside cron (automatic updates) alerts go straight away', array(count($GLOBALS['mails']), count($GLOBALS['cron'])), array(1, 0));
+
+// Weekly summary: Monday 08:00 London time on both sides of a clock change.
+check('next Monday 08:00 in winter (GMT)', gmdate('Y-m-d H:i', $N::next_monday(strtotime('2026-12-14 08:00:30 UTC'))), '2026-12-21 08:00');
+check('next Monday 08:00 in summer (BST)', gmdate('Y-m-d H:i', $N::next_monday(strtotime('2027-03-24 12:00 UTC'))), '2027-03-29 07:00');
+
 // The plugin boots the logger with the webhook as a secret (see the bottom of honeill-update-log.php).
 preg_match("/Honeill_Update_Log_Logger::boot\\((static function \\(\\) \\{.*?\\})\\);/s", file_get_contents(__DIR__ . '/../honeill-update-log.php'), $m);
 Honeill_Update_Log_Logger::boot(eval('return ' . $m[1] . ';'));

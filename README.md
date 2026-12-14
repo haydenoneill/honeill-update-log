@@ -24,11 +24,11 @@ View the log under **Tools → Honeill Update Log**. Filter by event, type, pers
 
 ## Alerts
 
-Settings tab → **Alerts**: off, failed changes only, or every change, by email (comma-separated list, or the site admin email) and/or a webhook (Slack, Discord or any https address that accepts JSON; the body carries both `text` and `content`). Entries logged in the same request are batched into one message on `shutdown`, so a bulk update sends one alert. Messages start with "[Honeill Update Log]", Slack text is escaped and Discord messages can't ping anyone. The webhook field is write-only: the saved address is never shown again, leaving it blank keeps it, and "Remove the saved webhook" clears it. Optional weekly summary every Monday at 08:00 in the site's time zone (`honeill_update_log_weekly_summary` cron), covering the past seven days and skipped when nothing changed. Code: `includes/notifications.php`.
+Settings tab → **Alerts**: off, failed changes only, or every change, by email (comma-separated list, or the site admin email) and/or a webhook (Slack, Discord or any https address that accepts JSON; the body carries both `text` and `content`). Entries logged in the same request are batched into one message on `shutdown`, so a bulk update sends one alert. The message is queued as a single WP-Cron event (`honeill_update_log_send_alert`, with `spawn_cron()` so it goes within seconds) instead of being sent during the request. A channel that fails is retried on its own after 5 minutes, 30 minutes and 2 hours, then given up and recorded as an error. Two cases send straight away: inside cron (automatic updates are already in the background) and changes to Update Log itself, because a deactivated plugin can't run its queue. Site Health flags alerts more than an hour overdue (WP-Cron not running). Messages start with "[Honeill Update Log]", Slack text is escaped and Discord messages can't ping anyone. The webhook field is write-only: the saved address is never shown again, leaving it blank keeps it, and "Remove the saved webhook" clears it. Optional weekly summary every Monday at 08:00 in the site's time zone (`honeill_update_log_weekly_summary`, booked one week at a time so it stays at 08:00 across clock changes), covering exactly the past seven days and skipped when nothing changed. Code: `includes/notifications.php`.
 
 ## Diagnostics
 
-Diagnostics tab: the shared Honeill logger (`includes/logger.php`, table `{prefix}honeill_update_log_log`) records the plugin's own problems and activity: failed writes to the log (with the database error), the log table not being created, alerts sent or refused, pruning. The default level is errors and warnings; debug records every change captured and switches itself off after 24 hours. Webhook addresses are treated as secrets and never recorded. Site Health warns when the table is missing or there were errors in the last 24 hours.
+Diagnostics tab: the shared Honeill logger (`includes/logger.php`, table `{prefix}honeill_update_log_log`) records the plugin's own problems and activity: failed writes to the log (with the database error), the log table not being created, alerts sent or refused, pruning. The default level is errors and warnings; debug records every change captured and switches itself off after 24 hours. Webhook addresses are treated as secrets and never recorded. Site Health warns when the table is missing, alerts are stuck, or there were errors in the last 24 hours. A failed alert that will be retried is a warning; only the last failed try is an error.
 
 ## Public API
 
@@ -70,6 +70,8 @@ Logic and Public API contract checks that don't need WordPress run with `php tes
 
 ```
 honeill-update-log.php   main plugin file
+includes/notifications.php  email/webhook alerts and the weekly summary
+includes/logger.php      Diagnostics (shared Honeill logger)
 includes/telemetry.php   opt-in usage statistics
 uninstall.php            drops the table and options (every site on multisite)
 readme.txt               WordPress.org readme (changelog lives here)

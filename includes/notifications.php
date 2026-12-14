@@ -15,6 +15,8 @@ final class Honeill_Update_Log_Notifications
     const OPT_WEBHOOK = 'honeill_update_log_notify_webhook';  // https URL (Slack, Discord or anything that accepts JSON)
     const OPT_WEEKLY  = 'honeill_update_log_weekly';          // '1' or ''
     const CRON_WEEKLY = 'honeill_update_log_weekly_summary';
+    const CRON_SEND   = 'honeill_update_log_send_alert';
+    const RETRY_DELAYS = array(5 * MINUTE_IN_SECONDS, 30 * MINUTE_IN_SECONDS, 2 * HOUR_IN_SECONDS);
 
     /** @var array<int,array<string,mixed>> entries logged during this request, waiting to be sent */
     private static $pending = array();
@@ -23,6 +25,7 @@ final class Honeill_Update_Log_Notifications
     {
         add_action('honeill_update_log_logged', array(__CLASS__, 'queue'));
         add_action(self::CRON_WEEKLY, array(__CLASS__, 'send_weekly'));
+        add_action(self::CRON_SEND, array(__CLASS__, 'deliver'));
         add_action('admin_init', array(__CLASS__, 'sync_schedule'));
     }
 
@@ -77,6 +80,11 @@ final class Honeill_Update_Log_Notifications
         self::$pending[] = $entry;
     }
 
+    /**
+     * At the end of the request, hand the batch to WP-Cron so nobody waits for the mail server or
+     * the webhook. Already inside cron (automatic updates) it is sent straight away, and so is a
+     * change to this plugin itself: once it is deactivated or deleted, nothing would send it later.
+     */
     public static function flush(): void
     {
         if (!self::$pending) {
@@ -94,7 +102,59 @@ final class Honeill_Update_Log_Notifications
             /* translators: 1: number of changes, 2: site name. */
             : sprintf(_n('%1$d change on %2$s', '%1$d changes on %2$s', count($entries), 'honeill-update-log'), count($entries), self::site_name());
 
-        self::send($subject, array_map(array(__CLASS__, 'line'), $entries));
+        $job = array(
+            'id' => wp_generate_uuid4(),
+            'subject' => $subject,
+            'lines' => array_map(array(__CLASS__, 'line'), $entries),
+            'channels' => array('email', 'webhook'),
+            'attempt' => 1,
+        );
+        $own = plugin_basename(dirname(__DIR__) . '/honeill-update-log.php');
+        $about_self = in_array($own, array_column($entries, 'item_slug'), true);
+        if ($about_self || wp_doing_cron() || !wp_schedule_single_event(time(), self::CRON_SEND, array($job))) {
+            self::deliver($job);
+            return;
+        }
+        if (!defined('DISABLE_WP_CRON') && !defined('ALTERNATE_WP_CRON') && function_exists('spawn_cron')) {
+            spawn_cron(); // a non-blocking request that runs the queue now rather than on the next visit
+        }
+    }
+
+    /**
+     * Send one queued alert. Channels that fail are tried again later (5 minutes, 30 minutes, then
+     * 2 hours); only channels that failed are retried, so nobody gets the same email twice.
+     *
+     * @param array<string,mixed> $job
+     */
+    public static function deliver($job): void
+    {
+        if (!is_array($job) || empty($job['subject']) || empty($job['lines'])) {
+            return;
+        }
+        $attempt = max(1, (int) ($job['attempt'] ?? 1));
+        $final = $attempt > count(self::RETRY_DELAYS);
+        $channels = array_values(array_intersect((array) ($job['channels'] ?? array()), array('email', 'webhook')));
+        $result = self::send((string) $job['subject'], array_map('strval', (array) $job['lines']), $channels, $final);
+        if (!$result['failed_channels'] || $final) {
+            return;
+        }
+        $job['channels'] = $result['failed_channels'];
+        $job['attempt'] = $attempt + 1;
+        $when = time() + self::RETRY_DELAYS[$attempt - 1];
+        wp_schedule_single_event($when, self::CRON_SEND, array($job));
+        Honeill_Update_Log_Logger::warning('alert_retry', __('An alert couldn\'t be sent, so it will be tried again.', 'honeill-update-log'), array('channels' => $job['channels'], 'attempt' => $attempt, 'next_try' => gmdate('Y-m-d H:i:s', $when) . ' UTC'));
+    }
+
+    /** How many alerts have waited more than an hour past their time: WP-Cron isn't running. */
+    public static function overdue(): int
+    {
+        $overdue = 0;
+        foreach ((array) _get_cron_array() as $time => $hooks) {
+            if ((int) $time < time() - HOUR_IN_SECONDS && !empty($hooks[self::CRON_SEND])) {
+                $overdue += count($hooks[self::CRON_SEND]);
+            }
+        }
+        return $overdue;
     }
 
     /** One readable line, e.g. "Updated Yoast SEO (plugin) 26.4 → 26.5, by Hayden" or "… FAILED". */
@@ -125,19 +185,22 @@ final class Honeill_Update_Log_Notifications
     }
 
     /**
-     * Send to every configured channel.
+     * Send to every configured channel (or just the ones given). A failure that will be retried is
+     * recorded as a warning; the last try, and a test, as an error.
      *
      * @param string[] $lines
-     * @return array{sent:int,failed:int} how many channels accepted and refused the message
+     * @param string[] $channels
+     * @return array{sent:int,failed:int,failed_channels:string[]} how many channels accepted and refused the message
      */
-    public static function send(string $subject, array $lines): array
+    public static function send(string $subject, array $lines, array $channels = array('email', 'webhook'), bool $final = true): array
     {
         $link = admin_url('tools.php?page=' . Honeill_Update_Log::PAGE);
         $body = $subject . "\n\n" . implode("\n", $lines) . "\n\n" . $link;
         $sent   = 0;
-        $failed = 0;
+        $failed = array();
+        $fail_level = $final ? Honeill_Update_Log_Logger::ERROR : Honeill_Update_Log_Logger::WARNING;
 
-        $to = self::recipients();
+        $to = in_array('email', $channels, true) ? self::recipients() : array();
         if ($to) {
             /* translators: %s: subject line. */
             $ok = wp_mail($to, sprintf(__('[Honeill Update Log] %s', 'honeill-update-log'), $subject), $body);
@@ -145,12 +208,12 @@ final class Honeill_Update_Log_Notifications
                 $sent++;
                 Honeill_Update_Log_Logger::info('email_sent', __('Alert email sent.', 'honeill-update-log'), array('recipients' => count($to), 'lines' => count($lines)));
             } else {
-                $failed++;
-                Honeill_Update_Log_Logger::error('email_failed', __('The alert email couldn\'t be sent. WordPress\'s mail settings may need an SMTP plugin; check that other site emails arrive.', 'honeill-update-log'), array('recipients' => count($to)));
+                $failed[] = 'email';
+                Honeill_Update_Log_Logger::log($fail_level, 'email_failed', __('The alert email couldn\'t be sent. WordPress\'s mail settings may need an SMTP plugin; check that other site emails arrive.', 'honeill-update-log'), array('recipients' => count($to)));
             }
         }
 
-        $url = self::webhook();
+        $url = in_array('webhook', $channels, true) ? self::webhook() : '';
         if ($url !== '') {
             $response = wp_safe_remote_post($url, array(
                 'timeout' => 5,
@@ -169,33 +232,48 @@ final class Honeill_Update_Log_Notifications
                 $sent++;
                 Honeill_Update_Log_Logger::info('webhook_sent', __('Alert webhook sent.', 'honeill-update-log'), array('status' => $code));
             } else {
-                $failed++;
-                Honeill_Update_Log_Logger::error('webhook_failed', __('The alert webhook was refused or couldn\'t be reached. Check the webhook address in Settings.', 'honeill-update-log'), array(
+                $failed[] = 'webhook';
+                Honeill_Update_Log_Logger::log($fail_level, 'webhook_failed', __('The alert webhook was refused or couldn\'t be reached. Check the webhook address in Settings.', 'honeill-update-log'), array(
                     'status' => $code,
                     'error'  => is_wp_error($response) ? $response->get_error_message() : '',
                 ));
             }
         }
 
-        return array('sent' => $sent, 'failed' => $failed);
+        return array('sent' => $sent, 'failed' => count($failed), 'failed_channels' => $failed);
     }
 
+    /**
+     * One event at a time, each for the next Monday 08:00 in the site's own time zone. A repeating
+     * weekly event would drift by an hour at every clock change, so 1.6.0's is replaced.
+     */
     public static function sync_schedule(): void
     {
-        $scheduled = wp_next_scheduled(self::CRON_WEEKLY);
-        if (get_option(self::OPT_WEEKLY) === '1' && !$scheduled) {
-            // Monday 08:00 in the site's own time zone, not the server's UTC.
-            $next = (new DateTimeImmutable('next monday 08:00', wp_timezone()))->getTimestamp();
-            wp_schedule_event($next, 'weekly', self::CRON_WEEKLY);
-        } elseif (get_option(self::OPT_WEEKLY) !== '1' && $scheduled) {
+        $event = wp_get_scheduled_event(self::CRON_WEEKLY);
+        if ($event && (get_option(self::OPT_WEEKLY) !== '1' || $event->schedule !== false)) {
             wp_clear_scheduled_hook(self::CRON_WEEKLY);
+            $event = false;
         }
+        if (get_option(self::OPT_WEEKLY) === '1' && !$event) {
+            wp_schedule_single_event(self::next_monday(), self::CRON_WEEKLY);
+        }
+    }
+
+    public static function next_monday(?int $now = null): int
+    {
+        $now = (new DateTimeImmutable('@' . ($now ?? time())))->setTimezone(wp_timezone());
+        return $now->modify('next monday 08:00')->getTimestamp();
     }
 
     /** The weekly summary email: everything from the last 7 days, or nothing if nothing changed. */
     public static function send_weekly(): void
     {
-        $filters = Honeill_Update_Log::clean_filters(array('from' => wp_date('Y-m-d', time() - WEEK_IN_SECONDS))); // the filters take the site's local dates
+        if (get_option(self::OPT_WEEKLY) !== '1') {
+            return;
+        }
+        self::sync_schedule(); // book next week's before sending this one
+        $filters = Honeill_Update_Log::clean_filters(array());
+        $filters['since'] = gmdate('Y-m-d H:i:s', time() - WEEK_IN_SECONDS);
         $result  = Honeill_Update_Log::query($filters, 100);
         if (empty($result['rows'])) {
             Honeill_Update_Log_Logger::info('weekly_skipped', __('No changes in the last week, so no summary was sent.', 'honeill-update-log'));
