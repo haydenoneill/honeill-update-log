@@ -11,7 +11,7 @@ define('MINUTE_IN_SECONDS', 60);
 define('WEEK_IN_SECONDS', 604800);
 
 $GLOBALS['actions'] = array();
-$GLOBALS['options'] = array('honeill_update_log_log_db' => '1', 'admin_email' => 'owner@example.com', 'blogname' => 'Test Site');
+$GLOBALS['options'] = array('honeill_ul_log_db' => '1', 'admin_email' => 'owner@example.com', 'blogname' => 'Test Site');
 $GLOBALS['mails'] = array();
 $GLOBALS['posts'] = array();
 function add_action($hook, $cb = null) { $GLOBALS['actions'][$hook][] = $cb; }
@@ -64,8 +64,8 @@ final class Fake_WPDB
     public $last_error = '';
     public $fail = false;
     public function prepare($sql, ...$args) { return $sql; }
-    public function get_row($sql) { $log = array_filter($this->rows, function ($r) { return $r['table'] === 'wp_honeill_update_log'; }); return (object) array('total' => count($log), 'failed' => count(array_filter($log, function ($r) { return empty($r['success']); }))); }
-    public function insert($table, $data) { if ($this->fail && $table === 'wp_honeill_update_log') { $this->last_error = 'Table is full'; return false; } $this->rows[] = array('table' => $table) + $data; $this->insert_id = count($this->rows); return 1; }
+    public function get_row($sql) { $log = array_filter($this->rows, function ($r) { return $r['table'] === 'wp_honeill_ul_entries'; }); return (object) array('total' => count($log), 'failed' => count(array_filter($log, function ($r) { return empty($r['success']); }))); }
+    public function insert($table, $data) { if ($this->fail && $table === 'wp_honeill_ul_entries') { $this->last_error = 'Table is full'; return false; } $this->rows[] = array('table' => $table) + $data; $this->insert_id = count($this->rows); return 1; }
 }
 $GLOBALS['wpdb'] = new Fake_WPDB();
 function register_activation_hook(...$a) {}
@@ -77,17 +77,22 @@ function absint($n) { return abs((int) $n); }
 function wp_check_invalid_utf8($s) { return mb_check_encoding($s, 'UTF-8') ? $s : ''; }
 function get_gmt_from_date($local) { return gmdate('Y-m-d H:i:s', strtotime($local . ' Europe/London')); }
 
-final class Honeill_Update_Log_Telemetry
+final class Honeill_UL_Telemetry
 {
     public static function boot(...$a) {}
 }
 
-$source = file_get_contents(__DIR__ . '/../honeill-update-log.php');
-$source = substr($source, 0, strpos($source, "if (defined('WP_CLI') && WP_CLI) {\n    /**"));
-eval('?>' . $source);
-require __DIR__ . '/../includes/logger.php';
-require __DIR__ . '/../includes/notifications.php';
-Honeill_Update_Log_Notifications::boot();
+function do_action_deprecated($hook, $args, $version, $replacement = '') { do_action($hook, ...$args); }
+function apply_filters_deprecated($hook, $args, $version, $replacement = '') { return $args[0]; }
+
+// The plugin's files are loaded by hand, so the stand-in telemetry class above is used and nothing boots twice.
+$main = dirname(__DIR__) . '/honeill-update-log.php';
+define('HONEILL_UL_VERSION', preg_match('/^ \* Version: (\S+)$/m', (string) file_get_contents($main), $m) ? $m[1] : '');
+define('HONEILL_UL_FILE', $main);
+foreach (array('capture', 'query', 'privacy', 'admin', 'health', 'export', 'core', 'logger', 'notifications', 'deprecated') as $honeill_ul_file) {
+    require dirname(__DIR__) . '/includes/' . $honeill_ul_file . '.php';
+}
+Honeill_UL_Notifications::boot();
 
 $failures = 0;
 function check(string $name, $actual, $expected): void
@@ -101,7 +106,7 @@ function check(string $name, $actual, $expected): void
     echo "FAIL {$name}\n     expected: " . var_export($expected, true) . "\n     actual:   " . var_export($actual, true) . "\n";
 }
 
-$L = 'Honeill_Update_Log';
+$L = 'Honeill_UL';
 
 // Filters: unknown values are dropped, dates must be YYYY-MM-DD.
 check('filters drop unknown values', $L::clean_filters(array('event' => 'hack', 'type' => 'core', 'user' => '7', 'from' => '2026-12-01', 'to' => 'yesterday', 'search' => '<b>Yoast</b>')), array('event' => '', 'type' => 'core', 'user' => 7, 'from' => '2026-12-01', 'to' => '', 'search' => 'Yoast'));
@@ -131,19 +136,19 @@ check('bulk plugin update', array($L::hook_type(array('plugins' => array('a/a.ph
 check('single theme update', array($L::hook_type(array('type' => 'theme', 'theme' => 'twentytwentyfive')), $L::extract_items(array('theme' => 'twentytwentyfive'), 'theme')), array('theme', array('twentytwentyfive')));
 check('core and translations are not plugin/theme events', array($L::hook_type(array('type' => 'core')), $L::hook_type(array('type' => 'translation'))), array('', ''));
 
-// --- Recording a change: the row is written and the honeill_update_log_logged action fires. -----------
+// --- Recording a change: the row is written and the honeill_ul_logged action fires. -----------
 $insert = new ReflectionMethod($L, 'insert');
 $insert->setAccessible(true);
-$GLOBALS['options']['honeill_update_log_notify'] = 'off';
+$GLOBALS['options']['honeill_ul_notify'] = 'off';
 $seen = array();
-add_action('honeill_update_log_logged', function ($entry) use (&$seen) { $seen[] = $entry; });
+add_action('honeill_ul_logged', function ($entry) use (&$seen) { $seen[] = $entry; });
 $insert->invoke(null, 'update', 'plugin', 'Yoast SEO', 'wordpress-seo/wp-seo.php', '26.4', '26.5', true);
-check('a recorded change fires honeill_update_log_logged once', count($seen), 1);
+check('a recorded change fires honeill_ul_logged once', count($seen), 1);
 check('with the row\'s columns plus its id', array_keys($seen[0]), array('logged_at', 'event', 'item_type', 'item_name', 'item_slug', 'version_from', 'version_to', 'success', 'user_id', 'user_name', 'id'));
 $GLOBALS['wpdb']->fail = true;
 $insert->invoke(null, 'update', 'plugin', 'Broken', 'broken/broken.php', '1', '2', true);
 $GLOBALS['wpdb']->fail = false;
-$diag = array_values(array_filter($GLOBALS['wpdb']->rows, function ($r) { return $r['table'] === 'wp_honeill_update_log_log'; }));
+$diag = array_values(array_filter($GLOBALS['wpdb']->rows, function ($r) { return $r['table'] === 'wp_honeill_ul_log'; }));
 check('a failed write is recorded in Diagnostics, with the database error', array(count($seen), $diag[0]['code'] ?? '', strpos($diag[0]['context'] ?? '', 'Table is full') !== false), array(1, 'insert_failed', true));
 
 // --- Uploading something already installed: WordPress's "replace?" pause isn't a failed install. ---
@@ -158,7 +163,7 @@ $on_install->invoke(null, $upgrader, 'plugin');
 check('a genuinely failed install still is', array(count($seen), $seen[count($seen) - 1]['success'] ?? null), array($before + 1, 0));
 
 // --- Alerts. ----------------------------------------------------------------------------------------
-$N = 'Honeill_Update_Log_Notifications';
+$N = 'Honeill_UL_Notifications';
 check('email lists are tidied: invalid dropped, duplicates removed', $N::parse_emails('a@example.com, nope, A@example.com; b@example.com'), array('a@example.com', 'b@example.com'));
 check('an empty list falls back to the admin email', $N::recipients(), array('owner@example.com'));
 check('only https webhooks are accepted', array($N::clean_webhook('https://hooks.slack.com/services/T/B/x'), $N::clean_webhook('http://hooks.slack.com/x'), $N::clean_webhook('javascript:alert(1)')), array('https://hooks.slack.com/services/T/B/x', '', ''));
@@ -168,16 +173,16 @@ check('failures say so', $N::line(array('success' => 0, 'event' => 'install', 'v
 check('core updates read naturally', $N::line(array('item_type' => 'core', 'item_name' => 'WordPress') + $row), 'Updated WordPress 26.4 → 26.5, by Hayden');
 
 $GLOBALS['actions']['shutdown'] = array();
-$GLOBALS['options']['honeill_update_log_notify'] = 'failures';
+$GLOBALS['options']['honeill_ul_notify'] = 'failures';
 $N::queue($row);
 check('"failed only": a successful update sends nothing', count($GLOBALS['actions']['shutdown']), 0);
-$GLOBALS['options']['honeill_update_log_notify'] = 'all';
-$GLOBALS['options']['honeill_update_log_notify_webhook'] = 'https://hooks.slack.com/services/T/B/secret';
+$GLOBALS['options']['honeill_ul_notify'] = 'all';
+$GLOBALS['options']['honeill_ul_notify_webhook'] = 'https://hooks.slack.com/services/T/B/secret';
 $N::queue($row);
 $N::queue(array('item_name' => 'Akismet', 'success' => 0) + $row);
 do_action('shutdown');
 check('alerts are not sent during the request', array(count($GLOBALS['mails']), count($GLOBALS['posts'])), array(0, 0));
-check('…but queued as ONE background job, and cron is nudged', array(count($GLOBALS['cron']), $GLOBALS['cron'][0]['hook'] ?? '', !empty($GLOBALS['spawned'])), array(1, 'honeill_update_log_send_alert', true));
+check('…but queued as ONE background job, and cron is nudged', array(count($GLOBALS['cron']), $GLOBALS['cron'][0]['hook'] ?? '', !empty($GLOBALS['spawned'])), array(1, 'honeill_ul_send_alert', true));
 $job = $GLOBALS['cron'][0]['args'][0];
 $GLOBALS['cron'] = array();
 $N::deliver($job);
@@ -206,12 +211,12 @@ $GLOBALS['cron'] = array();
 $N::deliver(array('attempt' => 4) + $retry);
 check('after the fourth try it gives up', count($GLOBALS['cron']), 0);
 $GLOBALS['webhook_status'] = 200;
-$GLOBALS['options']['honeill_update_log_notify'] = 'off';
+$GLOBALS['options']['honeill_ul_notify'] = 'off';
 $GLOBALS['mails'] = array();
 $GLOBALS['posts'] = array();
 $N::deliver($job);
 check('switching alerts off drops alerts still waiting to be sent or retried', array(count($GLOBALS['mails']), count($GLOBALS['posts']), count($GLOBALS['cron'])), array(0, 0, 0));
-$GLOBALS['options']['honeill_update_log_notify'] = 'all';
+$GLOBALS['options']['honeill_ul_notify'] = 'all';
 
 // Changes to this plugin itself (deactivating or deleting it) can't wait for a cron that won't run.
 $GLOBALS['mails'] = array();
@@ -230,40 +235,60 @@ check('next Monday 08:00 in winter (GMT)', gmdate('Y-m-d H:i', $N::next_monday(s
 check('next Monday 08:00 in summer (BST)', gmdate('Y-m-d H:i', $N::next_monday(strtotime('2027-03-24 12:00 UTC'))), '2027-03-29 07:00');
 
 // Upgrading from 1.6.0: its repeating weekly event is swapped for one booked Monday 8am at a time.
-$GLOBALS['options']['honeill_update_log_weekly'] = '1';
+$GLOBALS['options']['honeill_ul_weekly'] = '1';
 $GLOBALS['event'] = (object) array('schedule' => 'weekly', 'timestamp' => time());
 $GLOBALS['cron'] = array();
 $N::sync_schedule();
-check('the old repeating weekly summary is replaced by a single Monday booking', array($GLOBALS['cleared'], count($GLOBALS['cron']), $GLOBALS['cron'][0]['hook'] ?? ''), array(array('honeill_update_log_weekly_summary'), 1, 'honeill_update_log_weekly_summary'));
+check('the old repeating weekly summary is replaced by a single Monday booking', array($GLOBALS['cleared'], count($GLOBALS['cron']), $GLOBALS['cron'][0]['hook'] ?? ''), array(array('honeill_ul_weekly_summary'), 1, 'honeill_ul_weekly_summary'));
 $GLOBALS['event'] = (object) array('schedule' => false, 'timestamp' => time());
 $GLOBALS['cleared'] = array();
 $GLOBALS['cron'] = array();
 $N::sync_schedule();
 check('an existing single booking is left alone', array($GLOBALS['cleared'], count($GLOBALS['cron'])), array(array(), 0));
-$GLOBALS['options']['honeill_update_log_weekly'] = '';
+$GLOBALS['options']['honeill_ul_weekly'] = '';
 $N::sync_schedule();
-check('turning the summary off removes the booking', $GLOBALS['cleared'], array('honeill_update_log_weekly_summary'));
+check('turning the summary off removes the booking', $GLOBALS['cleared'], array('honeill_ul_weekly_summary'));
 $GLOBALS['event'] = false;
 
 // The plugin boots the logger with the webhook as a secret (see the bottom of honeill-update-log.php).
-preg_match("/Honeill_Update_Log_Logger::boot\\((static function \\(\\) \\{.*?\\})\\);/s", file_get_contents(__DIR__ . '/../honeill-update-log.php'), $m);
-Honeill_Update_Log_Logger::boot(eval('return ' . $m[1] . ';'));
-$GLOBALS['options']['honeill_update_log_log_level'] = array('level' => 4, 'until' => time() + 60);
-Honeill_Update_Log_Logger::error('webhook_failed', 'cURL error 28 for https://hooks.slack.com/services/T/B/secret', array('error' => 'Failed https://hooks.slack.com/services/T/B/secret'));
+preg_match("/Honeill_UL_Logger::boot\\((static function \\(\\) \\{.*?\\})\\);/s", file_get_contents(__DIR__ . '/../honeill-update-log.php'), $m);
+Honeill_UL_Logger::boot(eval('return ' . $m[1] . ';'));
+$GLOBALS['options']['honeill_ul_log_level'] = array('level' => 4, 'until' => time() + 60);
+Honeill_UL_Logger::error('webhook_failed', 'cURL error 28 for https://hooks.slack.com/services/T/B/secret', array('error' => 'Failed https://hooks.slack.com/services/T/B/secret'));
 $last = end($GLOBALS['wpdb']->rows);
 check('a webhook address in an error is redacted before it reaches Diagnostics', array(strpos($last['message'] . $last['context'], 'secret'), strpos($last['message'], '[redacted]') !== false), array(false, true));
 
 // --- Public API contract: never rename or remove in a minor release. ----------------------------------
 foreach (array('query', 'clean_filters', 'build_where', 'events', 'types', 'version_label', 'csv_safe', 'prune', 'site_health') as $method) {
-    check("public method Honeill_Update_Log::{$method}() exists", is_callable(array($L, $method)), true);
+    check("public method Honeill_UL::{$method}() exists", is_callable(array($L, $method)), true);
 }
 check('event keys', array_keys($L::events()), array('install', 'update', 'activate', 'deactivate', 'delete', 'cleared'));
 check('type keys', array_keys($L::types()), array('plugin', 'theme', 'core'));
 
 // --- Feature counts: exactly the keys the telemetry server accepts, nothing else. ----------------
-$m = Honeill_Update_Log::telemetry_metrics(array());
+$m = Honeill_UL::telemetry_metrics(array());
 check('feature counts send only the agreed keys', array_keys($m), array('entries_7d', 'failures_7d', 'alerts', 'webhook', 'weekly_summary', 'retention_days'));
 check('feature counts never include the webhook address', is_bool($m['webhook']) && in_array($m['alerts'], array('off', 'failures', 'all'), true), true);
+
+// Names from before 1.7.0 (includes/deprecated.php) keep working.
+check('the class\'s earlier name still reaches its public methods', array(Honeill_Update_Log::version_label('1.2', '1.3'), array_keys(Honeill_Update_Log::events()), Honeill_Update_Log::VERSION), array(Honeill_UL::version_label('1.2', '1.3'), array_keys(Honeill_UL::events()), Honeill_UL::VERSION));
+$GLOBALS['old_action'] = null;
+add_action('honeill_update_log_logged', function ($entry) { $GLOBALS['old_action'] = $entry; });
+do_action('honeill_ul_logged', array('event' => 'update', 'item_name' => 'Example'));
+check('callbacks on the earlier action name still run, with the entry', $GLOBALS['old_action'], array('event' => 'update', 'item_name' => 'Example'));
+check('the readme\'s Stable tag and the plugin header agree', preg_match('/^Stable tag: (\S+)$/m', (string) file_get_contents(dirname(__DIR__) . '/readme.txt'), $m) === 1 ? $m[1] : '', HONEILL_UL_VERSION);
+$GLOBALS['options']['honeill_ul_old_table'] = '1';
+$GLOBALS['wpdb']->rows = array();
+Honeill_UL::fit('x', 1);
+$table = (new ReflectionMethod('Honeill_UL', 'table'));
+$table->setAccessible(true);
+check('a site whose database refused the rename keeps using its original table', $table->invoke(null), 'wp_honeill_update_log');
+unset($GLOBALS['options']['honeill_ul_old_table']);
+check('every other site uses the renamed table', $table->invoke(null), 'wp_honeill_ul_entries');
+
+// The one-time upgrade has its own stand-ins, so it runs in its own process
+passthru(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(__DIR__ . '/upgrade.php'), $upgrade_failed);
+$failures += $upgrade_failed ? 1 : 0;
 
 echo $failures ? "\n{$failures} check(s) failed.\n" : "\nAll checks passed.\n";
 exit($failures ? 1 : 0);

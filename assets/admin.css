@@ -1,0 +1,125 @@
+/* Honeill Update Log: Tools → Honeill Update Log, and the dashboard widget. */
+.honeill-ul-filters {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: 8px 12px;
+    margin: 12px 0;
+}
+
+.honeill-ul-filters label {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.honeill-ul-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin: 8px 0 12px;
+}
+
+.honeill-ul-actions form {
+    display: inline;
+}
+
+.honeill-ul-muted {
+    color: #50575e;
+    font-size: 12px;
+}
+
+.honeill-ul-ok {
+    color: #007017;
+}
+
+.honeill-ul-failed {
+    color: #b32d2e;
+    font-weight: 600;
+}
+
+.honeill-ul-scroll {
+    margin-top: 10px;
+    overflow-x: auto;
+}
+
+.honeill-ul-scroll:focus {
+    outline: 2px solid #2271b1;
+    outline-offset: 2px;
+}
+
+.honeill-ul-buttons {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin: 16px 0;
+}
+
+.honeill-ul-field {
+    width: 100%;
+    max-width: 40em;
+}
+
+.honeill-ul-log-context {
+    white-space: pre-wrap;
+}
+
+/* Help tab: the same rules in every Honeill plugin apart from the prefix. */
+.honeill-ul-help {
+    max-width: 52rem;
+}
+
+.honeill-ul-help__nav ul {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 20px;
+    margin: 12px 0 0;
+}
+
+.honeill-ul-help__nav li {
+    margin: 0;
+}
+
+.honeill-ul-help__nav a {
+    display: inline-block;
+    padding: 4px 0;
+}
+
+.honeill-ul-help section {
+    scroll-margin-top: 48px;
+}
+
+.honeill-ul-help h2 {
+    margin-top: 24px;
+    padding-top: 20px;
+    border-top: 1px solid #dcdcde;
+}
+
+.honeill-ul-help dt {
+    margin-top: 14px;
+    font-weight: 600;
+}
+
+.honeill-ul-help dd {
+    margin: 4px 0 0;
+}
+
+.honeill-ul-help code {
+    overflow-wrap: anywhere;
+}
+
+.honeill-ul-help pre {
+    margin: 8px 0 16px;
+    padding: 12px;
+    border: 1px solid #dcdcde;
+    background: #f6f7f7;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+.honeill-ul-help pre code {
+    padding: 0;
+    background: none;
+}

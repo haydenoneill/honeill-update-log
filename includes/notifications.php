@@ -8,14 +8,14 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
-final class Honeill_Update_Log_Notifications
+final class Honeill_UL_Notifications
 {
-    const OPT_MODE    = 'honeill_update_log_notify';          // off | failures | all
-    const OPT_EMAILS  = 'honeill_update_log_notify_emails';   // comma-separated
-    const OPT_WEBHOOK = 'honeill_update_log_notify_webhook';  // https URL (Slack, Discord or anything that accepts JSON)
-    const OPT_WEEKLY  = 'honeill_update_log_weekly';          // '1' or ''
-    const CRON_WEEKLY = 'honeill_update_log_weekly_summary';
-    const CRON_SEND   = 'honeill_update_log_send_alert';
+    const OPT_MODE = 'honeill_ul_notify';          // off | failures | all
+    const OPT_EMAILS = 'honeill_ul_notify_emails';   // comma-separated
+    const OPT_WEBHOOK = 'honeill_ul_notify_webhook';  // https URL (Slack, Discord or anything that accepts JSON)
+    const OPT_WEEKLY = 'honeill_ul_weekly';          // '1' or ''
+    const CRON_WEEKLY = 'honeill_ul_weekly_summary';
+    const CRON_SEND = 'honeill_ul_send_alert';
     const RETRY_DELAYS = array(5 * MINUTE_IN_SECONDS, 30 * MINUTE_IN_SECONDS, 2 * HOUR_IN_SECONDS);
 
     /** @var array<int,array<string,mixed>> entries logged during this request, waiting to be sent */
@@ -23,7 +23,7 @@ final class Honeill_Update_Log_Notifications
 
     public static function boot(): void
     {
-        add_action('honeill_update_log_logged', array(__CLASS__, 'queue'));
+        add_action('honeill_ul_logged', array(__CLASS__, 'queue'));
         add_action(self::CRON_WEEKLY, array(__CLASS__, 'send_weekly'));
         add_action(self::CRON_SEND, array(__CLASS__, 'deliver'));
         add_action('admin_init', array(__CLASS__, 'sync_schedule'));
@@ -142,7 +142,7 @@ final class Honeill_Update_Log_Notifications
         $job['attempt'] = $attempt + 1;
         $when = time() + self::RETRY_DELAYS[$attempt - 1];
         wp_schedule_single_event($when, self::CRON_SEND, array($job));
-        Honeill_Update_Log_Logger::warning('alert_retry', __('An alert couldn\'t be sent, so it will be tried again.', 'honeill-update-log'), array('channels' => $job['channels'], 'attempt' => $attempt, 'next_try' => gmdate('Y-m-d H:i:s', $when) . ' UTC'));
+        Honeill_UL_Logger::warning('alert_retry', __('An alert couldn\'t be sent, so it will be tried again.', 'honeill-update-log'), array('channels' => $job['channels'], 'attempt' => $attempt, 'next_try' => gmdate('Y-m-d H:i:s', $when) . ' UTC'));
     }
 
     /** How many alerts have waited more than an hour past their time: WP-Cron isn't running. */
@@ -160,13 +160,13 @@ final class Honeill_Update_Log_Notifications
     /** One readable line, e.g. "Updated Yoast SEO (plugin) 26.4 → 26.5, by Hayden" or "… FAILED". */
     public static function line(array $entry): string
     {
-        $events = Honeill_Update_Log::events();
-        $types  = Honeill_Update_Log::types();
-        $line   = ($events[$entry['event']] ?? $entry['event']) . ' ' . $entry['item_name'];
+        $events = Honeill_UL::events();
+        $types = Honeill_UL::types();
+        $line = ($events[$entry['event']] ?? $entry['event']) . ' ' . $entry['item_name'];
         if (!in_array($entry['event'], array('cleared'), true) && $entry['item_type'] !== 'core' && isset($types[$entry['item_type']])) {
             $line .= ' (' . $types[$entry['item_type']] . ')';
         }
-        $versions = Honeill_Update_Log::version_label((string) $entry['version_from'], (string) $entry['version_to']);
+        $versions = Honeill_UL::version_label((string) $entry['version_from'], (string) $entry['version_to']);
         if ($versions !== '' && $versions !== '—') {
             $line .= ' ' . $versions;
         }
@@ -194,11 +194,11 @@ final class Honeill_Update_Log_Notifications
      */
     public static function send(string $subject, array $lines, array $channels = array('email', 'webhook'), bool $final = true): array
     {
-        $link = admin_url('tools.php?page=' . Honeill_Update_Log::PAGE);
+        $link = admin_url('tools.php?page=' . Honeill_UL::PAGE);
         $body = $subject . "\n\n" . implode("\n", $lines) . "\n\n" . $link;
-        $sent   = 0;
+        $sent = 0;
         $failed = array();
-        $fail_level = $final ? Honeill_Update_Log_Logger::ERROR : Honeill_Update_Log_Logger::WARNING;
+        $fail_level = $final ? Honeill_UL_Logger::ERROR : Honeill_UL_Logger::WARNING;
 
         $to = in_array('email', $channels, true) ? self::recipients() : array();
         if ($to) {
@@ -206,10 +206,10 @@ final class Honeill_Update_Log_Notifications
             $ok = wp_mail($to, sprintf(__('[Honeill Update Log] %s', 'honeill-update-log'), $subject), $body);
             if ($ok) {
                 $sent++;
-                Honeill_Update_Log_Logger::info('email_sent', __('Alert email sent.', 'honeill-update-log'), array('recipients' => count($to), 'lines' => count($lines)));
+                Honeill_UL_Logger::info('email_sent', __('Alert email sent.', 'honeill-update-log'), array('recipients' => count($to), 'lines' => count($lines)));
             } else {
                 $failed[] = 'email';
-                Honeill_Update_Log_Logger::log($fail_level, 'email_failed', __('The alert email couldn\'t be sent. WordPress\'s mail settings may need an SMTP plugin; check that other site emails arrive.', 'honeill-update-log'), array('recipients' => count($to)));
+                Honeill_UL_Logger::log($fail_level, 'email_failed', __('The alert email couldn\'t be sent. WordPress\'s mail settings may need an SMTP plugin; check that other site emails arrive.', 'honeill-update-log'), array('recipients' => count($to)));
             }
         }
 
@@ -221,21 +221,21 @@ final class Honeill_Update_Log_Notifications
                 // "text" for Slack and most services, "content" for Discord. Plugin and user names come from
                 // outside, so they must never ping a channel: Slack's control characters are escaped and
                 // Discord is told to ignore every mention.
-                'body'    => (string) wp_json_encode(array(
-                    'text'             => strtr($body, array('&' => '&amp;', '<' => '&lt;', '>' => '&gt;')),
-                    'content'          => function_exists('mb_strcut') ? mb_strcut($body, 0, 1900, 'UTF-8') : substr($body, 0, 1900),
+                'body' => (string) wp_json_encode(array(
+                    'text' => strtr($body, array('&' => '&amp;', '<' => '&lt;', '>' => '&gt;')),
+                    'content' => function_exists('mb_strcut') ? mb_strcut($body, 0, 1900, 'UTF-8') : substr($body, 0, 1900),
                     'allowed_mentions' => array('parse' => array()),
                 )),
             ));
             $code = is_wp_error($response) ? 0 : (int) wp_remote_retrieve_response_code($response);
             if ($code >= 200 && $code < 300) {
                 $sent++;
-                Honeill_Update_Log_Logger::info('webhook_sent', __('Alert webhook sent.', 'honeill-update-log'), array('status' => $code));
+                Honeill_UL_Logger::info('webhook_sent', __('Alert webhook sent.', 'honeill-update-log'), array('status' => $code));
             } else {
                 $failed[] = 'webhook';
-                Honeill_Update_Log_Logger::log($fail_level, 'webhook_failed', __('The alert webhook was refused or couldn\'t be reached. Check the webhook address in Settings.', 'honeill-update-log'), array(
+                Honeill_UL_Logger::log($fail_level, 'webhook_failed', __('The alert webhook was refused or couldn\'t be reached. Check the webhook address in Settings.', 'honeill-update-log'), array(
                     'status' => $code,
-                    'error'  => is_wp_error($response) ? $response->get_error_message() : '',
+                    'error' => is_wp_error($response) ? $response->get_error_message() : '',
                 ));
             }
         }
@@ -272,11 +272,11 @@ final class Honeill_Update_Log_Notifications
             return;
         }
         self::sync_schedule(); // book next week's before sending this one
-        $filters = Honeill_Update_Log::clean_filters(array());
+        $filters = Honeill_UL::clean_filters(array());
         $filters['since'] = gmdate('Y-m-d H:i:s', time() - WEEK_IN_SECONDS);
-        $result  = Honeill_Update_Log::query($filters, 100);
+        $result = Honeill_UL::query($filters, 100);
         if (empty($result['rows'])) {
-            Honeill_Update_Log_Logger::info('weekly_skipped', __('No changes in the last week, so no summary was sent.', 'honeill-update-log'));
+            Honeill_UL_Logger::info('weekly_skipped', __('No changes in the last week, so no summary was sent.', 'honeill-update-log'));
             return;
         }
         $lines = array();
@@ -294,11 +294,11 @@ final class Honeill_Update_Log_Notifications
         /* translators: 1: number of changes, 2: site name. */
         $subject = sprintf(_n('%1$d change on %2$s this week', '%1$d changes on %2$s this week', (int) $result['total'], 'honeill-update-log'), (int) $result['total'], self::site_name());
         /* translators: %s: subject line. */
-        $ok = wp_mail($to, sprintf(__('[Honeill Update Log] %s', 'honeill-update-log'), $subject), $subject . "\n\n" . implode("\n", $lines) . "\n\n" . admin_url('tools.php?page=' . Honeill_Update_Log::PAGE));
+        $ok = wp_mail($to, sprintf(__('[Honeill Update Log] %s', 'honeill-update-log'), $subject), $subject . "\n\n" . implode("\n", $lines) . "\n\n" . admin_url('tools.php?page=' . Honeill_UL::PAGE));
         if ($ok) {
-            Honeill_Update_Log_Logger::info('weekly_sent', __('Weekly summary sent.', 'honeill-update-log'), array('entries' => (int) $result['total']));
+            Honeill_UL_Logger::info('weekly_sent', __('Weekly summary sent.', 'honeill-update-log'), array('entries' => (int) $result['total']));
         } else {
-            Honeill_Update_Log_Logger::error('weekly_failed', __('The weekly summary email couldn\'t be sent. Check that other site emails arrive.', 'honeill-update-log'));
+            Honeill_UL_Logger::error('weekly_failed', __('The weekly summary email couldn\'t be sent. Check that other site emails arrive.', 'honeill-update-log'));
         }
     }
 }

@@ -29,9 +29,11 @@ View the log under **Tools → Honeill Update Log**. Filter it by event, type, p
 
 **Diagnostics:** if the plugin itself has a problem, such as a database write that failed or an alert that couldn't be sent, it's recorded on the Diagnostics tab and flagged in Site Health. You choose how much detail to record, and debug detail switches itself off after 24 hours.
 
-Developers can read the log with WP-CLI (`wp honeill-update-log list --type=plugin --event=update`) and react to every new entry with the `honeill_update_log_logged` action. To stop anyone clearing the log, add `add_filter( 'honeill_update_log_can_clear', '__return_false' );`.
-
 Unlike the big all-in-one activity loggers, this does one thing: plugin, theme and core changes, lightweight and exportable.
+
+**An example**
+
+A shop's checkout stops working on a Tuesday morning. The log shows that three plugins updated themselves overnight, one of them a payment add-on that went from 4.2 to 5.0. The owner rolls that one back and the checkout works again, without guessing.
 
 = Privacy / data =
 
@@ -45,12 +47,25 @@ The log records the display name (or login) and user ID of the logged-in user wh
 
 You can choose how long entries are kept (30 days to 10 years).
 
+== How to use it ==
+
+1. Activate the plugin. There is nothing to set up: logging starts straight away.
+2. Go to **Tools → Honeill Update Log** to see what has changed, newest first. Use the filters to narrow it down, and **Export CSV** to keep a copy.
+3. To be told when an update fails, open the **Settings** tab, choose **Failed updates and installs only** under Alerts, and click **Save and send a test**.
+
+Every setting is explained on the plugin's **Help** tab, along with fixes for the common problems.
+
+== For developers ==
+
+There are `wp honeill-update-log` commands for WP-CLI, an action that runs after every entry is written (`honeill_ul_logged`), a filter to stop anyone clearing the log (`honeill_ul_can_clear`) and methods for reading the log from PHP. Examples are on the plugin's Help tab, and the full reference is in the [developer documentation on GitHub](https://github.com/haydenoneill/honeill-update-log#readme).
+
+Names from before version 1.7.0 (`honeill_update_log_…` and the `Honeill_Update_Log` class) still work and are deprecated.
+
 == External services ==
 
 **Alert webhook (optional, off by default).** If you enter a webhook address on the Settings tab, the plugin sends a short JSON message to that address when a change matches your alert setting, and when you click "Save and send a test". The message holds the site name, what changed, the versions, the name of the person who made the change and a link to the log. The service is whichever one you choose (for example Slack: https://slack.com/terms-of-service and https://slack.com/trust/privacy/privacy-policy, or Discord: https://discord.com/terms and https://discord.com/privacy). Nothing is sent if the field is empty.
 
 **Optional usage statistics:**
-
 
 * **Service:** Honeill plugin usage statistics (`https://plugin-telemetry.haydenoneill.co.uk/api/v1/report` and `/api/v1/forget`), run by the plugin's author.
 * **Only if you opt in.** Honeill Update Log sends nothing until an administrator clicks "Allow" on the one-time notice (or turns it on in the plugin settings). It is off by default and can be turned off at any time.
@@ -61,9 +76,8 @@ You can choose how long entries are kept (30 days to 10 years).
 
 == Installation ==
 
-1. Upload the `honeill-update-log` folder to `/wp-content/plugins/`, or install the ZIP via Plugins → Add New → Upload Plugin.
-2. Activate the plugin. Logging starts immediately.
-3. View the log under **Tools → Honeill Update Log**.
+1. In your WordPress dashboard, go to **Plugins → Add New**, search for "Honeill Update Log", then click **Install Now** and **Activate**. Logging starts immediately.
+2. View the log under **Tools → Honeill Update Log**.
 
 == Frequently Asked Questions ==
 
@@ -99,6 +113,10 @@ Only administrators can clear it, and clearing always leaves a "Log cleared" ent
 
 In its own table in your site's database. Deleting the plugin removes the table, on every site of a multisite network.
 
+= Where do I find help? =
+
+On the Help tab under Tools → Honeill Update Log: getting started, every setting explained, and fixes for common problems. If you're still stuck, ask on the plugin's support forum on WordPress.org.
+
 == Changelog ==
 
 = 1.7.0 =
@@ -107,7 +125,12 @@ In its own table in your site's database. Deleting the plugin removes the table,
 * Site Health now warns if alerts are stuck because WordPress's scheduled tasks aren't running.
 * Fixed: the weekly summary stays at 8am site time after the clocks change, and covers exactly the past seven days. The Settings tab shows when the next one goes.
 * Accessibility: every form field on the plugin's screens has its own ID, and the weekly summary option is grouped with its label for screen readers.
+* Accessibility: the plugin or theme folder shown under each entry is darker, so it is easier to read.
 * Phones and narrow windows: the log table scrolls sideways on its own (and can be scrolled with the keyboard) instead of making the whole screen scroll.
+* New: a Help tab with getting started, every setting explained, troubleshooting, privacy and everything for developers in one place.
+* For developers: every code name now starts `honeill_ul_` (the `honeill_ul_logged` action, the `honeill_ul_can_clear` filter) and the main class is `Honeill_UL`. The earlier `honeill_update_log_…` names and the `Honeill_Update_Log` class keep working and are deprecated.
+* Your log, settings, alerts waiting to be sent and scheduled tasks move to the new names by themselves the first time the site loads after updating. Nothing needs doing.
+* The plugin's code is split into smaller files by area, and its styles and script load from files instead of the page.
 
 = 1.6.0 =
 * Security: the saved webhook address is never shown again after saving, like a password. Leave the field blank to keep it, paste a new one to replace it, or tick "Remove the saved webhook".
@@ -180,6 +203,9 @@ In its own table in your site's database. Deleting the plugin removes the table,
 * Initial release: logs plugin install, update (from/to version), activate, deactivate and delete, with user, timestamp and success. Tools screen with filtering, pagination, CSV export and daily auto-prune.
 
 == Upgrade Notice ==
+
+= 1.7.0 =
+Alerts are sent in the background and retried. Adds a Help tab. For developers, code names now start honeill_ul_; the old names keep working, and your log and settings move across automatically.
 
 = 1.5.1 =
 Clearer help text and consistent naming. No changes to how the plugin works.
