@@ -128,8 +128,8 @@ final class Honeill_Update_Log_Notifications
      */
     public static function deliver($job): void
     {
-        if (!is_array($job) || empty($job['subject']) || empty($job['lines'])) {
-            return;
+        if (!is_array($job) || empty($job['subject']) || empty($job['lines']) || self::mode() === 'off') {
+            return; // switching alerts off also stops any still waiting to be sent or retried
         }
         $attempt = max(1, (int) ($job['attempt'] ?? 1));
         $final = $attempt > count(self::RETRY_DELAYS);

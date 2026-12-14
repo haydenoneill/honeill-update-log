@@ -44,8 +44,10 @@ $GLOBALS['webhook_status'] = 200;
 function wp_next_scheduled() { return false; }
 function wp_schedule_event() { return true; }
 function wp_schedule_single_event($time, $hook, $args = array()) { $GLOBALS['cron'][] = compact('time', 'hook', 'args'); return true; }
-function wp_clear_scheduled_hook() { return 0; }
-function wp_get_scheduled_event() { return false; }
+$GLOBALS['event'] = false;
+$GLOBALS['cleared'] = array();
+function wp_clear_scheduled_hook($hook = '') { $GLOBALS['cleared'][] = $hook; return 0; }
+function wp_get_scheduled_event() { return $GLOBALS['event']; }
 function _get_cron_array() { return array(); }
 function wp_doing_cron() { return $GLOBALS['in_cron']; }
 function spawn_cron() { $GLOBALS['spawned'] = true; }
@@ -204,6 +206,12 @@ $GLOBALS['cron'] = array();
 $N::deliver(array('attempt' => 4) + $retry);
 check('after the fourth try it gives up', count($GLOBALS['cron']), 0);
 $GLOBALS['webhook_status'] = 200;
+$GLOBALS['options']['honeill_update_log_notify'] = 'off';
+$GLOBALS['mails'] = array();
+$GLOBALS['posts'] = array();
+$N::deliver($job);
+check('switching alerts off drops alerts still waiting to be sent or retried', array(count($GLOBALS['mails']), count($GLOBALS['posts']), count($GLOBALS['cron'])), array(0, 0, 0));
+$GLOBALS['options']['honeill_update_log_notify'] = 'all';
 
 // Changes to this plugin itself (deactivating or deleting it) can't wait for a cron that won't run.
 $GLOBALS['mails'] = array();
@@ -220,6 +228,22 @@ check('inside cron (automatic updates) alerts go straight away', array(count($GL
 // Weekly summary: Monday 08:00 London time on both sides of a clock change.
 check('next Monday 08:00 in winter (GMT)', gmdate('Y-m-d H:i', $N::next_monday(strtotime('2026-12-14 08:00:30 UTC'))), '2026-12-21 08:00');
 check('next Monday 08:00 in summer (BST)', gmdate('Y-m-d H:i', $N::next_monday(strtotime('2027-03-24 12:00 UTC'))), '2027-03-29 07:00');
+
+// Upgrading from 1.6.0: its repeating weekly event is swapped for one booked Monday 8am at a time.
+$GLOBALS['options']['honeill_update_log_weekly'] = '1';
+$GLOBALS['event'] = (object) array('schedule' => 'weekly', 'timestamp' => time());
+$GLOBALS['cron'] = array();
+$N::sync_schedule();
+check('the old repeating weekly summary is replaced by a single Monday booking', array($GLOBALS['cleared'], count($GLOBALS['cron']), $GLOBALS['cron'][0]['hook'] ?? ''), array(array('honeill_update_log_weekly_summary'), 1, 'honeill_update_log_weekly_summary'));
+$GLOBALS['event'] = (object) array('schedule' => false, 'timestamp' => time());
+$GLOBALS['cleared'] = array();
+$GLOBALS['cron'] = array();
+$N::sync_schedule();
+check('an existing single booking is left alone', array($GLOBALS['cleared'], count($GLOBALS['cron'])), array(array(), 0));
+$GLOBALS['options']['honeill_update_log_weekly'] = '';
+$N::sync_schedule();
+check('turning the summary off removes the booking', $GLOBALS['cleared'], array('honeill_update_log_weekly_summary'));
+$GLOBALS['event'] = false;
 
 // The plugin boots the logger with the webhook as a secret (see the bottom of honeill-update-log.php).
 preg_match("/Honeill_Update_Log_Logger::boot\\((static function \\(\\) \\{.*?\\})\\);/s", file_get_contents(__DIR__ . '/../honeill-update-log.php'), $m);

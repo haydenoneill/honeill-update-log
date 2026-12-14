@@ -133,7 +133,7 @@ final class Honeill_Update_Log
         global $wpdb;
         $table = self::table();
         $since = gmdate('Y-m-d H:i:s', time() - 7 * DAY_IN_SECONDS);
-        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- weekly count from the plugin's own table
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- weekly count from the plugin's own table
         $row = $wpdb->get_row($wpdb->prepare("SELECT COUNT(*) AS total, SUM(success = 0) AS failed FROM {$table} WHERE logged_at >= %s", $since));
         $mode = (string) get_option(Honeill_Update_Log_Notifications::OPT_MODE, 'off');
 

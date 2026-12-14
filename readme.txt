@@ -103,7 +103,7 @@ In its own table in your site's database. Deleting the plugin removes the table,
 
 = 1.7.0 =
 * Faster: email and webhook alerts are sent in the background, so installing or updating no longer waits for your mail server or Slack. Deactivating or deleting Honeill Update Log itself still alerts straight away.
-* More reliable: an alert that can't be delivered is tried again after 5 minutes, 30 minutes and 2 hours, and only on the channel that failed, so nobody gets the same email twice. Each try is recorded on the Diagnostics tab.
+* More reliable: an alert that can't be delivered is tried again after 5 minutes, 30 minutes and 2 hours, and only on the channel that failed, so nobody gets the same email twice. Each try is recorded on the Diagnostics tab. Switching alerts off also cancels any still waiting.
 * Site Health now warns if alerts are stuck because WordPress's scheduled tasks aren't running.
 * Fixed: the weekly summary stays at 8am site time after the clocks change, and covers exactly the past seven days. The Settings tab shows when the next one goes.
 * Accessibility: every form field on the plugin's screens has its own ID, and the weekly summary option is grouped with its label for screen readers.
