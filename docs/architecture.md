@@ -45,7 +45,7 @@ includes/cli.php            wp honeill-update-log (loaded under WP-CLI only)
 includes/logger.php, telemetry.php   shared files (prefixed)
 assets/admin.css, admin.js  the screen and the dashboard widget
 uninstall.php               removes everything, under current and earlier names
-tests/run.php, upgrade.php  logic, Public API and upgrade checks
+tests/run.php, upgrade.php, telemetry.php  logic, Public API, upgrade and consent checks
 ```
 
 `Honeill_UL` stays one class because its hooks share state within a request: the version an item had before an update, whether its package installed, what a folder held before an upload overwrote it. Its methods are grouped into traits by area so no file is long; the constants and static properties stay in the class (PHP 7.4 has no trait constants). The split in 1.7.0 moved code without changing it.
@@ -59,7 +59,7 @@ tests/run.php, upgrade.php  logic, Public API and upgrade checks
 | Option | `honeill_ul_db_version`, `_retention_days`, `_max_rows` | Schema version; how long and how many entries are kept |
 | Option | `honeill_ul_notify`, `_notify_emails`, `_notify_webhook`, `_weekly` | Alerts: off, failures or all; recipients; the webhook (a secret, never shown again or logged); weekly summary |
 | Option | `honeill_ul_version`, `_old_table` | The version the one-time upgrade last ran for; set only where the database refused to rename the log's table |
-| Option | `honeill_ul_log_level`, `_log_db`, `_telemetry`, `_telemetry_counts`, `_telemetry_forget`, `_install_id` | The shared logger and telemetry |
+| Option | `honeill_ul_log_level`, `_log_db`, `_telemetry`, `_telemetry_counts`, `_telemetry_counts_list`, `_telemetry_counts_asked`, `_telemetry_forget`, `_install_id` | The shared logger and telemetry (`_counts_list` is which list of feature counts the site agreed to, `_counts_asked` the newest list it has answered about) |
 | Cron | `honeill_ul_prune` (daily), `_send_alert` (once, with the job as its argument), `_weekly_summary` (once, rebooked each week), `_telemetry_send`, `_telemetry_forget` | |
 
 The log names administrators, never visitors. It leaves the site only through alerts the owner switched on.
@@ -94,5 +94,6 @@ The shared telemetry file keeps its few layout styles and its one-line dismiss s
 
 - `tests/run.php`: filters and the WHERE clause, version labels, capture of installs, updates and deletions, alert batching, retries and the weekly summary's timing, CSV safety, the Public API under both sets of names, and the table fallback.
 - `tests/upgrade.php`: the one-time upgrade, with its own WordPress stand-ins.
+- `tests/telemetry.php`: the shared consent steps for usage statistics, with their own WordPress stand-ins: what is shared after each answer, and that a count added later waits for its own yes.
 - CI: PHP 7.4 and 8.4 syntax, the tests, PHPCompatibility 7.4+, WordPress Plugin Check on the packaged build.
 - Staging (haydeno6.sg-host.com) before each minor release: update over the previous version with entries in the log, check they are all still there, every handler rejects a missing nonce, and a test alert arrives.

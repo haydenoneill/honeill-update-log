@@ -134,6 +134,21 @@ if (!empty($renamed['site_options'])) {
     check('upgrade: a network\'s shared settings move too', $network);
     $GLOBALS['upgrade_multisite'] = false;
 }
+$GLOBALS['options'] = array('honeill_ul_telemetry_counts' => 'yes');
+honeill_ul_upgrade();
+check('upgrade: a site already sharing feature counts is recorded as having agreed to the first list', get_option('honeill_ul_telemetry_counts_list') === 1 && !empty($GLOBALS['upgrade_autoload']['honeill_ul_telemetry_counts_list']));
+$GLOBALS['options'] = array();
+honeill_ul_upgrade();
+check('upgrade: a site sharing nothing gets list 0, so the option always exists', get_option('honeill_ul_telemetry_counts_list') === 0);
+$GLOBALS['options'] = array('honeill_ul_telemetry_counts' => 'yes', 'honeill_ul_telemetry_counts_list' => 2);
+honeill_ul_upgrade();
+check('upgrade: a later yes to added counts is never wound back', get_option('honeill_ul_telemetry_counts_list') === 2);
+$old_counts = array_search('honeill_ul_telemetry_counts', $renamed['options'], true);
+if ($old_counts !== false) {
+    $GLOBALS['options'] = array($old_counts => 'yes');
+    honeill_ul_upgrade();
+    check('upgrade: a yes saved under the old name is moved first, then recorded as the first list', get_option('honeill_ul_telemetry_counts') === 'yes' && get_option('honeill_ul_telemetry_counts_list') === 1);
+}
 $GLOBALS['options'] = array();
 $GLOBALS['upgrade_tables'] = array('wp_honeill_update_log');
 honeill_ul_upgrade();
