@@ -59,6 +59,9 @@ function honeill_ul_upgrade() {
         honeill_ul_move_names(honeill_ul_renamed());
     }
 
+    // The day a name from before 1.7.0 was last used is looked at whenever one is, so it has to exist and load with the other options.
+    add_option('honeill_ul_old_names_day', '', '', true);
+
     // The log itself is renamed like everything else. If the database refuses, the table stays where it
     // is and goes on being used under its old name (Honeill_UL::table() checks honeill_ul_old_table).
     if ($from === false) {

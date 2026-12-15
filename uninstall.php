@@ -34,7 +34,7 @@ function honeill_ul_uninstall_site() {
             ));
         }
 
-        foreach (array('version', 'db_version', 'versions', 'old_table', 'retention_days', 'max_rows', 'notify', 'notify_emails', 'notify_webhook', 'weekly', 'log_db', 'log_level', 'telemetry', 'telemetry_counts', 'telemetry_counts_list', 'telemetry_counts_asked', 'telemetry_forget', 'install_id') as $option) {
+        foreach (array('version', 'db_version', 'versions', 'old_table', 'retention_days', 'max_rows', 'notify', 'notify_emails', 'notify_webhook', 'weekly', 'log_db', 'log_level', 'telemetry', 'telemetry_counts', 'telemetry_counts_list', 'telemetry_counts_asked', 'telemetry_forget', 'install_id', 'old_names_day') as $option) {
             delete_option($prefix . '_' . $option);
         }
         foreach (array('prune', 'send_alert', 'weekly_summary', 'telemetry_send', 'telemetry_forget') as $hook) {
