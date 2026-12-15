@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Honeill Update Log
  * Description: Know exactly what changed and when. Logs every plugin and theme install, update, activation, deactivation and deletion, and WordPress core updates — with who did it, the from/to version, and whether it worked — all viewable, filterable and exportable under Tools.
- * Version: 1.7.0
+ * Version: 1.8.0
  * Author: Hayden O'Neill
  * License: GPLv2 or later
  * License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -18,7 +18,7 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
-const HONEILL_UL_VERSION = '1.7.0';
+const HONEILL_UL_VERSION = '1.8.0';
 const HONEILL_UL_FILE = __FILE__;
 
 require_once __DIR__ . '/includes/upgrade.php';
@@ -37,9 +37,14 @@ if (defined('WP_CLI') && WP_CLI) {
 }
 
 require_once __DIR__ . '/includes/telemetry.php';
-Honeill_UL_Telemetry::boot(__FILE__, Honeill_UL::VERSION, array('tools_page_honeill-update-log'), static function () {
-    return __('how many changes and failed changes were logged in the past week, which alerts are switched on (email, a webhook and the weekly summary), and how long entries are kept', 'honeill-update-log');
-});
+Honeill_UL_Telemetry::boot(__FILE__, Honeill_UL::VERSION, array('tools_page_honeill-update-log'), array(
+    1 => static function () {
+        return __('how many changes and failed changes were logged in the past week, which alerts are switched on (email, a webhook and the weekly summary), and how long entries are kept', 'honeill-update-log');
+    },
+    2 => static function () {
+        return __('whether anything on the site still uses the names this plugin\'s action and filters had before version 1.7.0 (yes or no, never which or how often)', 'honeill-update-log');
+    },
+));
 add_filter('honeill_ul_telemetry_metrics', array('Honeill_UL', 'telemetry_metrics'));
 require_once __DIR__ . '/includes/logger.php';
 Honeill_UL_Logger::boot(static function () {

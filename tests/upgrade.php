@@ -159,5 +159,13 @@ $GLOBALS['upgrade_rename_fails'] = true;
 honeill_ul_upgrade();
 check('upgrade: if the database refuses, the log stays in its old table and is still used', $GLOBALS['upgrade_tables'] === array('wp_honeill_update_log') && ($GLOBALS['options']['honeill_ul_old_table'] ?? '') === '1');
 $GLOBALS['upgrade_rename_fails'] = false;
+$GLOBALS['options'] = array('honeill_ul_version' => '1.7.0');
+$GLOBALS['upgrade_autoload'] = array();
+honeill_ul_upgrade();
+$loaded = wp_load_alloptions();
+check('upgrade: the day an old name was last used exists, is empty and loads with the others', isset($loaded['honeill_ul_old_names_day'], $loaded['honeill_ul_telemetry_counts_list']) && $loaded['honeill_ul_old_names_day'] === '');
+$GLOBALS['options'] = array('honeill_ul_version' => '1.7.0', 'honeill_ul_old_names_day' => '20261201');
+honeill_ul_upgrade();
+check('upgrade: a day already noted is kept', get_option('honeill_ul_old_names_day') === '20261201');
 
 exit($failures ? 1 : 0);

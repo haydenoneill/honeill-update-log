@@ -4,7 +4,7 @@ Tags: audit log, activity log, plugins, themes, update history
 Requires at least: 5.8
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 1.7.0
+Stable tag: 1.8.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -71,7 +71,7 @@ Names from before version 1.7.0 (`honeill_update_log_…` and the `Honeill_Updat
 * **Only if you opt in.** Honeill Update Log sends nothing until an administrator clicks "Allow" on the one-time notice (or turns it on in the plugin settings). It is off by default and can be turned off at any time.
 * **When it connects:** once shortly after you opt in, then once a week. When you opt out or delete the plugin, it asks for your site's data to be erased, and keeps asking for up to a day if the request fails; anything not erased that way is deleted automatically after 12 months without a report.
 * **What is sent:** the plugin name and version, a random ID created for your site, your site address, WordPress/PHP/database versions, site language, whether it is a multisite, the number of users, published posts, published pages and media items, the web server type (for example Apache or nginx, without its version), the active theme's name and the PHP memory limit. Your site address can identify you or your business, so it is treated as personal data; no content, passwords or anything about your visitors is sent.
-* **Feature counts, only with a separate yes (asked as its own question after you allow usage statistics):** how many changes and failed changes were logged in the past week, which alerts are switched on, whether a webhook and the weekly summary are set up, and how many days entries are kept. Never what changed, who changed it or the webhook address. Sites that agreed to usage statistics before feature counts existed are asked again, and send none unless they agree.
+* **Feature counts, only with a separate yes (asked as its own question after you allow usage statistics):** how many changes and failed changes were logged in the past week, which alerts are switched on, whether a webhook and the weekly summary are set up, and how many days entries are kept. Never what changed, who changed it or the webhook address. From 1.8.0 there is one more: whether anything on the site still uses the names this plugin's action and filters had before 1.7.0 (yes or no, never which or how often), so the old names are only retired once nobody relies on them. Sites that agreed to usage statistics before feature counts existed are asked again, and send none unless they agree. Whenever a count is added, sites that already share feature counts are asked again with the new one named, and send it only if they agree.
 * **Privacy and terms:** https://plugin-telemetry.haydenoneill.co.uk/privacy
 
 == Installation ==
@@ -117,7 +117,19 @@ In its own table in your site's database. Deleting the plugin removes the table,
 
 On the Help tab under Tools → Honeill Update Log: getting started, every setting explained, and fixes for common problems. If you're still stuck, ask on the plugin's support forum on WordPress.org.
 
+== Screenshots ==
+
+1. The Log: every install, update, activation, deactivation and deletion, with who did it and whether it worked, and filters by event, type, person, date and name.
+2. Settings: how long entries are kept, and alerts by email or webhook.
+3. Diagnostics: what the plugin itself has been doing, such as an alert that could not be sent.
+4. Help: getting started, every setting explained, troubleshooting, privacy and notes for developers.
+5. The Dashboard box with the latest changes.
+
 == Changelog ==
+
+= 1.8.0 =
+* New, and only with its own yes: one more feature count, whether anything on the site still uses the code names from before 1.7.0 (yes or no only). It tells the author when the old names can safely be retired. Sites that already share feature counts are asked once more and send it only if they agree; nothing changes for anyone else.
+* The plugin's page on WordPress.org now has screenshots.
 
 = 1.7.0 =
 * Faster: email and webhook alerts are sent in the background, so installing or updating no longer waits for your mail server or Slack. Deactivating or deleting Honeill Update Log itself still alerts straight away.
@@ -203,6 +215,9 @@ On the Help tab under Tools → Honeill Update Log: getting started, every setti
 * Initial release: logs plugin install, update (from/to version), activate, deactivate and delete, with user, timestamp and success. Tools screen with filtering, pagination, CSV export and daily auto-prune.
 
 == Upgrade Notice ==
+
+= 1.8.0 =
+One optional addition to the usage statistics, asked as its own question: whether code names from before 1.7.0 are still in use. Nothing changes unless you say yes.
 
 = 1.7.0 =
 Alerts are sent in the background and retried. Adds a Help tab. For developers, code names now start honeill_ul_; the old names keep working, and your log and settings move across automatically.

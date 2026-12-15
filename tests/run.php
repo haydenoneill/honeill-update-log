@@ -291,6 +291,9 @@ passthru(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(__DIR__ . '/upgrade.p
 $failures += $upgrade_failed ? 1 : 0;
 passthru(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(__DIR__ . '/telemetry.php'), $telemetry_failed);
 $failures += $telemetry_failed ? 1 : 0;
+// The old-names feature count needs hooks that behave as WordPress's do, so it has its own stand-ins as well
+passthru(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(__DIR__ . '/old-names.php'), $old_names_failed);
+$failures += $old_names_failed ? 1 : 0;
 
 echo $failures ? "\n{$failures} check(s) failed.\n" : "\nAll checks passed.\n";
 exit($failures ? 1 : 0);
