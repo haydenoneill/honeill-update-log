@@ -127,7 +127,7 @@ trait Honeill_UL_Admin
         $paged = isset($_GET['paged']) ? max(1, absint($_GET['paged'])) : 1;
         $result = self::query($filters, self::PER_PAGE, ($paged - 1) * self::PER_PAGE);
 
-        echo '<div class="wrap">';
+        echo '<div class="wrap honeill-ul-page">';
         echo '<h1>' . esc_html__('Honeill Update Log', 'honeill-update-log') . '</h1>';
 
         // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- read-only tab switch, checked against the known tabs

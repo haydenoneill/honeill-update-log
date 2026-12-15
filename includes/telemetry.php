@@ -242,7 +242,7 @@ final class Honeill_UL_Telemetry
     {
         $on = self::opted_in();
         echo '<p>' . ($on ? esc_html__('Usage statistics: on. Your site address and basic technical details are sent once a week.', 'honeill-update-log') : esc_html__('Usage statistics: off. Nothing is sent.', 'honeill-update-log')) . '</p>';
-        echo '<div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;margin:0 0 16px">';
+        echo '<div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;margin:16px 0 0">';
         if ($on) {
             self::button('no', __('Turn off and delete my data', 'honeill-update-log'), 'button-secondary');
         } else {
@@ -254,13 +254,13 @@ final class Honeill_UL_Telemetry
             $agreed = self::agreed_list();
             /* translators: %s: what the feature counts are. */
             echo '<p>' . esc_html(sprintf($counts ? __('Feature counts: shared (%s).', 'honeill-update-log') : __('Feature counts: not shared (%s).', 'honeill-update-log'), $counts ? self::counts_text(1, $agreed) : self::counts_text())) . '</p>';
-            echo '<div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;margin:0 0 16px">';
+            echo '<div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;margin:16px 0 0">';
             self::button($counts ? 'nocounts' : 'counts', $counts ? __('Stop sharing feature counts', 'honeill-update-log') : __('Share feature counts', 'honeill-update-log'), 'button-secondary');
             echo '</div>';
             if ($counts && $agreed < self::list_now()) {
                 /* translators: %s: what the added feature counts are. */
                 echo '<p>' . esc_html(sprintf(__('Added since you agreed, and not shared: %s.', 'honeill-update-log'), self::counts_text($agreed + 1))) . '</p>';
-                echo '<div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;margin:0 0 16px">';
+                echo '<div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;margin:16px 0 0">';
                 self::button('more', __('Share this too', 'honeill-update-log'), 'button-secondary');
                 echo '</div>';
             }

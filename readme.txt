@@ -4,7 +4,7 @@ Tags: audit log, activity log, plugins, themes, update history
 Requires at least: 5.8
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 1.8.0
+Stable tag: 1.8.1
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -127,6 +127,9 @@ On the Help tab under Tools → Honeill Update Log: getting started, every setti
 
 == Changelog ==
 
+= 1.8.1 =
+* Tidier screens: text beside a button now sits level with it, buttons have room under the text above them, sections have room above their headings, and boxes have the same space inside at the top and the bottom.
+
 = 1.8.0 =
 * New, and only with its own yes: one more feature count, whether anything on the site still uses the code names from before 1.7.0 (yes or no only). It tells the author when the old names can safely be retired. Sites that already share feature counts are asked once more and send it only if they agree; nothing changes for anyone else.
 * The plugin's page on WordPress.org now has screenshots.
@@ -215,6 +218,9 @@ On the Help tab under Tools → Honeill Update Log: getting started, every setti
 * Initial release: logs plugin install, update (from/to version), activate, deactivate and delete, with user, timestamp and success. Tools screen with filtering, pagination, CSV export and daily auto-prune.
 
 == Upgrade Notice ==
+
+= 1.8.1 =
+Tidier spacing on the plugin's screens. Nothing else changes.
 
 = 1.8.0 =
 One optional addition to the usage statistics, asked as its own question: whether code names from before 1.7.0 are still in use. Nothing changes unless you say yes.

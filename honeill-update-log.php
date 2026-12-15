@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Honeill Update Log
  * Description: Know exactly what changed and when. Logs every plugin and theme install, update, activation, deactivation and deletion, and WordPress core updates — with who did it, the from/to version, and whether it worked — all viewable, filterable and exportable under Tools.
- * Version: 1.8.0
+ * Version: 1.8.1
  * Author: Hayden O'Neill
  * License: GPLv2 or later
  * License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -18,7 +18,7 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
-const HONEILL_UL_VERSION = '1.8.0';
+const HONEILL_UL_VERSION = '1.8.1';
 const HONEILL_UL_FILE = __FILE__;
 
 require_once __DIR__ . '/includes/upgrade.php';
