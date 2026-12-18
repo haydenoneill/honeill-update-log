@@ -14,6 +14,6 @@ Records every plugin, theme and WordPress install, update, activation, deactivat
 - Stored names: add an option, cron hook or table to `uninstall.php` when you add it. Renaming one needs an entry in `honeill_ul_renamed()` in `includes/upgrade.php`.
 - Privacy: the log holds administrators' names; webhook addresses are secrets and never logged or shown again. Keep the exporter and eraser working when the table changes.
 - Alerts are sent from cron, never during an update request, and retried per channel. Don't send from the request that made the change.
-- Checks: `php tests/run.php` (CI also runs PHP 7.4 and 8.4 syntax, PHPCompatibility 7.4+ and Plugin Check). PHP 7.4 syntax only.
+- Checks: `php tests/run.php` (CI also runs PHP 7.4 and 8.4 syntax, PHPCompatibility 7.4+ and Plugin Check). PHP 7.4 syntax only. `.phpcs.xml.dist` runs WordPress's security, database, translation and API checks without its layout and comment rules (this plugin keeps its own style); CI fails on any finding, so a deliberate exception gets a `phpcs:ignore` naming the rule and saying why.
 - Style: match the existing code and `.editorconfig` (4 spaces in PHP and CSS, tabs in JS, no `=` or `=>` lined up in columns), no comments that restate the code, British English in user-facing text, every string translatable with the `honeill-update-log` text domain.
 - Releases: bump `Version:` and `HONEILL_UL_VERSION` in the main file, `Stable tag:` and the changelog in `readme.txt` in one PR; after merging, Hayden runs `wp-release`.

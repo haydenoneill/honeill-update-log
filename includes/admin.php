@@ -426,8 +426,8 @@ trait Honeill_UL_Admin
 
     private static function render_diagnostics(): void
     {
-        $L = 'Honeill_UL_Logger';
-        $level = $L::level();
+        $logger = 'Honeill_UL_Logger';
+        $level = $logger::level();
         $setting = get_option('honeill_ul_log_level', array());
         $names = array(1 => __('Error', 'honeill-update-log'), 2 => __('Warning', 'honeill-update-log'), 3 => __('Info', 'honeill-update-log'), 4 => __('Debug', 'honeill-update-log'));
 
@@ -438,11 +438,11 @@ trait Honeill_UL_Admin
             echo '<input type="hidden" name="action" value="honeill_ul_diagnostics">';
             echo '<input type="hidden" name="network" value="' . (is_network_admin() ? '1' : '0') . '">';
             echo '<table class="form-table" role="presentation"><tr><th scope="row"><label for="honeill-ul-log-level">' . esc_html__('What to record', 'honeill-update-log') . '</label></th><td><select id="honeill-ul-log-level" name="level">';
-            foreach ($L::levels() as $value => $label) {
+            foreach ($logger::levels() as $value => $label) {
                 echo '<option value="' . esc_attr((string) $value) . '"' . selected($level, $value, false) . '>' . esc_html($label) . '</option>';
             }
             echo '</select>';
-            if ($level === $L::DEBUG && !empty($setting['until'])) {
+            if ($level === $logger::DEBUG && !empty($setting['until'])) {
                 /* translators: %s: date and time. */
                 echo '<p class="description">' . esc_html(sprintf(__('Debug logging switches itself off at %s.', 'honeill-update-log'), wp_date(get_option('date_format') . ' ' . get_option('time_format'), (int) $setting['until']))) . '</p>';
             } else {
@@ -453,7 +453,7 @@ trait Honeill_UL_Admin
             echo '</form>';
         }
 
-        $entries = $L::entries($L::DEBUG, 200);
+        $entries = $logger::entries($logger::DEBUG, 200);
         echo '<h2>' . esc_html__('Recent entries', 'honeill-update-log') . '</h2>';
         if (!$entries) {
             echo '<p>' . esc_html__('Nothing recorded yet. Problems writing to the log or sending alerts will appear here.', 'honeill-update-log') . '</p>';
@@ -472,7 +472,7 @@ trait Honeill_UL_Admin
 
         echo '<h2>' . esc_html__('Copy for support', 'honeill-update-log') . '</h2>';
         echo '<p><label for="honeill-ul-log-export">' . esc_html__('The diagnostics as plain text, with secrets already removed.', 'honeill-update-log') . '</label></p>';
-        echo '<textarea id="honeill-ul-log-export" class="large-text code" rows="8" readonly>' . esc_textarea('Honeill Update Log ' . self::VERSION . ', WordPress ' . get_bloginfo('version') . ', PHP ' . PHP_VERSION . "\n" . $L::export()) . '</textarea>';
+        echo '<textarea id="honeill-ul-log-export" class="large-text code" rows="8" readonly>' . esc_textarea('Honeill Update Log ' . self::VERSION . ', WordPress ' . get_bloginfo('version') . ', PHP ' . PHP_VERSION . "\n" . $logger::export()) . '</textarea>';
         echo '<div class="honeill-ul-actions"><button type="button" class="button" data-copy="honeill-ul-log-export">' . esc_html__('Copy to clipboard', 'honeill-update-log') . '</button><span role="status" class="honeill-ul-copied"></span>';
         if (self::can_change_settings()) {
             echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" data-confirm="' . esc_attr__('Delete every diagnostic entry? The update log itself isn\'t affected.', 'honeill-update-log') . '">';
