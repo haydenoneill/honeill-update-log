@@ -281,7 +281,7 @@ trait Honeill_UL_Capture
     /** Core updates, manual or automatic. WordPress passes the new version. */
     public static function on_core_updated($new_version): void
     {
-        self::insert('update', 'core', 'WordPress', 'wordpress', self::$core_from, (string) $new_version, true);
+        self::insert('update', 'core', 'WordPress', 'wordpress', self::$core_from, (string) $new_version, true); // phpcs:ignore WordPress.WP.CapitalPDangit.MisspelledInText -- the stored slug for core, not text.
         self::$core_from = (string) $new_version;
     }
 
@@ -294,7 +294,7 @@ trait Honeill_UL_Capture
         foreach ($results['core'] as $update) {
             if (is_object($update) && isset($update->result) && is_wp_error($update->result)) {
                 $to = isset($update->item->current) ? (string) $update->item->current : '';
-                self::insert('update', 'core', 'WordPress', 'wordpress', self::$core_from, $to, false);
+                self::insert('update', 'core', 'WordPress', 'wordpress', self::$core_from, $to, false); // phpcs:ignore WordPress.WP.CapitalPDangit.MisspelledInText -- the stored slug for core, not text.
             }
         }
     }
