@@ -262,6 +262,10 @@ final class Honeill_UL_Notifications
     public static function next_monday(?int $now = null): int
     {
         $now = (new DateTimeImmutable('@' . ($now ?? time())))->setTimezone(wp_timezone());
+        // 'next monday' skips today even when the summary time is still ahead.
+        if ($now->format('N') === '1' && $now->format('H') < 8) {
+            return $now->setTime(8, 0)->getTimestamp();
+        }
         return $now->modify('next monday 08:00')->getTimestamp();
     }
 

@@ -231,6 +231,9 @@ $GLOBALS['in_cron'] = false;
 check('inside cron (automatic updates) alerts go straight away', array(count($GLOBALS['mails']), count($GLOBALS['cron'])), array(1, 0));
 
 // Weekly summary: Monday 08:00 London time on both sides of a clock change.
+check('Monday before 08:00 schedules the summary for today', gmdate('Y-m-d H:i', $N::next_monday(strtotime('2026-12-14 07:59:59 UTC'))), '2026-12-14 08:00');
+check('Monday before 08:00 site time in summer', gmdate('Y-m-d H:i', $N::next_monday(strtotime('2027-03-28 23:30 UTC'))), '2027-03-29 07:00');
+check('at 08:00 site time book next week', gmdate('Y-m-d H:i', $N::next_monday(strtotime('2027-03-29 07:00 UTC'))), '2027-04-05 07:00');
 check('next Monday 08:00 in winter (GMT)', gmdate('Y-m-d H:i', $N::next_monday(strtotime('2026-12-14 08:00:30 UTC'))), '2026-12-21 08:00');
 check('next Monday 08:00 in summer (BST)', gmdate('Y-m-d H:i', $N::next_monday(strtotime('2027-03-24 12:00 UTC'))), '2027-03-29 07:00');
 
