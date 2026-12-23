@@ -18,7 +18,7 @@ if (!defined('ABSPATH')) {
 final class Honeill_UL_Telemetry
 {
     const ENDPOINT = 'https://plugin-telemetry.haydenoneill.co.uk/api/v1/';
-    const PRIVACY_URL = 'https://plugin-telemetry.haydenoneill.co.uk/privacy';
+    const PRIVACY_URL = 'https://plugin-telemetry.haydenoneill.co.uk/privacy?utm_source=' . self::SLUG . '&utm_medium=plugin&utm_campaign=usage-statistics';
     const SLUG = 'honeill-update-log';
     const OPTION = 'honeill_ul_telemetry';        // '' = not asked yet, 'yes', 'no'
     const OPTION_ID = 'honeill_ul_install_id';    // random UUID, created on opt-in
