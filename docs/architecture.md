@@ -81,7 +81,7 @@ Every code name uses the `honeill_ul_` prefix (`Honeill_UL…` / `HONEILL_UL_` f
 4. makes sure the log level option and the day an old name was last used (`honeill_ul_old_names_day`) exist and are autoloaded;
 5. records the running version in `honeill_ul_version`.
 
-Every step checks before it acts, so two requests arriving together, or a second run, change nothing. The routine and `tests/upgrade.php` are shared by all five plugins; only `honeill_ul_renamed()` and the plugin's own step differ.
+Every step checks before it acts, so two requests arriving together, or a second run, change nothing. The routine and `tests/upgrade.php` are shared by every Honeill plugin; only `honeill_ul_renamed()` and the plugin's own step differ.
 
 `includes/deprecated.php` keeps the old public names working: `Honeill_Update_Log` is a `class_alias` of `Honeill_UL`, and callbacks on the old action and filters are run through `do_action_deprecated()` / `apply_filters_deprecated()`.
 
