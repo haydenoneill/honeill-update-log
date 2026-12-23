@@ -4,7 +4,7 @@ Tags: audit log, activity log, plugins, themes, update history
 Requires at least: 5.8
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 1.8.1
+Stable tag: 1.8.2
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -47,6 +47,8 @@ The log records the display name (or login) and user ID of the logged-in user wh
 
 You can choose how long entries are kept (30 days to 10 years).
 
+**Disclaimer:** This plugin is free software, provided as is and with no warranty, as its GPL licence says. Try it on a staging site first and keep current backups. To the extent the law allows, the author accepts no liability for any loss or damage from using it.
+
 == How to use it ==
 
 1. Activate the plugin. There is nothing to set up: logging starts straight away.
@@ -72,7 +74,8 @@ Names from before version 1.7.0 (`honeill_update_log_…` and the `Honeill_Updat
 * **When it connects:** once shortly after you opt in, then once a week. When you opt out or delete the plugin, it asks for your site's data to be erased, and keeps asking for up to a day if the request fails; anything not erased that way is deleted automatically after 12 months without a report.
 * **What is sent:** the plugin name and version, a random ID created for your site, your site address, WordPress/PHP/database versions, site language, whether it is a multisite, the number of users, published posts, published pages and media items, the web server type (for example Apache or nginx, without its version), the active theme's name and the PHP memory limit. Your site address can identify you or your business, so it is treated as personal data; no content, passwords or anything about your visitors is sent.
 * **Feature counts, only with a separate yes (asked as its own question after you allow usage statistics):** how many changes and failed changes were logged in the past week, which alerts are switched on, whether a webhook and the weekly summary are set up, and how many days entries are kept. Never what changed, who changed it or the webhook address. From 1.8.0 there is one more: whether anything on the site still uses the names this plugin's action and filters had before 1.7.0 (yes or no, never which or how often), so the old names are only retired once nobody relies on them. Sites that agreed to usage statistics before feature counts existed are asked again, and send none unless they agree. Whenever a count is added, sites that already share feature counts are asked again with the new one named, and send it only if they agree.
-* **Privacy and terms:** https://plugin-telemetry.haydenoneill.co.uk/privacy
+* **Privacy policy:** https://plugin-telemetry.haydenoneill.co.uk/privacy?utm_source=honeill-update-log&utm_medium=wordpress-org&utm_campaign=usage-statistics
+* **Terms of use:** https://plugin-telemetry.haydenoneill.co.uk/terms?utm_source=honeill-update-log&utm_medium=wordpress-org&utm_campaign=usage-statistics
 
 == Installation ==
 
@@ -126,6 +129,9 @@ On the Help tab under Tools → Honeill Update Log: getting started, every setti
 5. The Dashboard box with the latest changes.
 
 == Changelog ==
+
+= 1.8.2 =
+* The External services section now links to the terms of use as well as the privacy policy, and a short disclaimer is added to the description. Links to the usage statistics pages say which plugin they came from. No other changes.
 
 = 1.8.1 =
 * Tidier screens: text beside a button now sits level with it, buttons have room under the text above them, sections have room above their headings, and boxes have the same space inside at the top and the bottom.
@@ -218,6 +224,9 @@ On the Help tab under Tools → Honeill Update Log: getting started, every setti
 * Initial release: logs plugin install, update (from/to version), activate, deactivate and delete, with user, timestamp and success. Tools screen with filtering, pagination, CSV export and daily auto-prune.
 
 == Upgrade Notice ==
+
+= 1.8.2 =
+Readme and link updates only. Nothing else changes.
 
 = 1.8.1 =
 Tidier spacing on the plugin's screens. Nothing else changes.
