@@ -1,0 +1,24 @@
+# The files of the released plugin, one a line. tests/guards.sh fails when the package (tests/package.sh) holds
+# anything else or lacks one of these, so a file ships only once it is listed here. Everything else in the
+# repository stays out of the package through .gitattributes.
+LICENSE
+assets/admin.css
+assets/admin.js
+honeill-update-log.php
+includes/admin.php
+includes/capture.php
+includes/cli.php
+includes/core.php
+includes/deprecated.php
+includes/export.php
+includes/health.php
+includes/help.php
+includes/logger.php
+includes/notifications.php
+includes/privacy.php
+includes/query.php
+includes/telemetry.php
+includes/uninstall.php
+includes/upgrade.php
+readme.txt
+uninstall.php
