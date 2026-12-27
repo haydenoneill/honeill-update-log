@@ -151,5 +151,11 @@ cp "$here/test-site.php" "$site/wp-content/mu-plugins/honeill-e2e.php"
 bash "$repo/tests/package.sh" "$site/wp-content/plugins/$slug"
 "$dir/wp" plugin activate "$slug" --quiet
 
+# Served without PHP's own compiler (JIT), as WordPress hosts run it. setup-php switches it on in GitHub Actions, in a mode
+# (1235) in which PHP sometimes gives a wrong result for right code: an array without one of its keys, for example.
+mkdir "$dir/php"
+echo 'opcache.jit=disable' > "$dir/php/no-jit.ini"
+export PHP_INI_SCAN_DIR="${PHP_INI_SCAN_DIR-}:$dir/php"
+
 echo "Serving http://127.0.0.1:$port (admin / password); the server's own output is in $dir/server.log"
 exec "$dir/wp" server --host=127.0.0.1 --port="$port" > "$dir/server.log" 2>&1
