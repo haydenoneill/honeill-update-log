@@ -74,7 +74,6 @@ final class Honeill_UL
         add_action('admin_post_honeill_ul_settings', array(__CLASS__, 'save_settings'));
         add_action(self::CRON_PRUNE, array(__CLASS__, 'prune'));
         add_action(self::CRON_PRUNE, array('Honeill_UL_Logger', 'prune'));
-        add_action('admin_post_honeill_ul_notifications', array(__CLASS__, 'save_notifications'));
         add_action('admin_post_honeill_ul_diagnostics', array(__CLASS__, 'save_diagnostics'));
         add_filter('site_status_tests', array(__CLASS__, 'site_health_tests'));
 
@@ -176,9 +175,10 @@ final class Honeill_UL
         ) {$charset};";
 
         dbDelta($sql);
+        $db_error = $wpdb->last_error; // the question below clears it
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- checking this plugin's own table exists
         if ($wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($table))) !== $table) {
-            Honeill_UL_Logger::error('table_missing', __('The log table couldn\'t be created, so changes aren\'t being recorded. Your database user may not be allowed to add tables; ask your host.', 'honeill-update-log'), array('db_error' => $wpdb->last_error));
+            Honeill_UL_Logger::error('table_missing', __('The log table couldn\'t be created, so changes aren\'t being recorded. Your database user may not be allowed to add tables; ask your host.', 'honeill-update-log'), array('db_error' => $db_error));
             return; // try again on the next admin page load
         }
         update_option(self::OPT_DB_VERSION, self::DB_VERSION, false);

@@ -72,7 +72,6 @@ trait Honeill_UL_Admin
             return;
         }
         wp_enqueue_script('honeill-ul-admin', plugins_url('assets/admin.js', HONEILL_UL_FILE), array(), self::VERSION, true);
-        wp_localize_script('honeill-ul-admin', 'honeillUl', array('copied' => __('Copied.', 'honeill-update-log')));
     }
 
     /**
@@ -115,7 +114,7 @@ trait Honeill_UL_Admin
     public static function render(): void
     {
         if (!current_user_can(self::view_capability())) {
-            wp_die(esc_html__('You do not have permission to access this page.', 'honeill-update-log'));
+            wp_die(esc_html__('You do not have permission to access this page.', 'honeill-update-log'), '', array('response' => 403));
         }
 
         $events = self::events();
@@ -158,6 +157,7 @@ trait Honeill_UL_Admin
             'test_partial' => array('warning', __('The test alert went out on some channels but not all (for example the email was sent but the webhook refused it). The Diagnostics tab says which and why.', 'honeill-update-log')),
             'test_none' => array('warning', __('Add an email address or a webhook first.', 'honeill-update-log')),
             'webhook_bad' => array('error', __('That webhook address wasn\'t saved: it must start with https:// and point to a public address, like the one Slack or Discord gives you. Everything else was saved.', 'honeill-update-log')),
+            'emails_bad' => array('error', __('Not everything under "Email to" is an email address: see the note beside it. Everything else was saved.', 'honeill-update-log')),
             'diag_saved' => array('success', __('Logging level saved.', 'honeill-update-log')),
             'diag_clear' => array('success', __('Diagnostics cleared.', 'honeill-update-log')),
         );
@@ -172,7 +172,6 @@ trait Honeill_UL_Admin
         }
         if ($tab === 'settings') {
             self::render_settings();
-            self::render_notifications();
             if (!is_network_admin()) {
                 echo '<h2>' . esc_html__('Usage statistics', 'honeill-update-log') . '</h2>';
                 Honeill_UL_Telemetry::render_setting();
@@ -291,12 +290,15 @@ trait Honeill_UL_Admin
         echo '</select></label>';
     }
 
+    /** One form for both parts, so a change in either is saved whichever button is pressed. */
     private static function render_settings(): void
     {
-        echo '<h2>' . esc_html__('Keeping entries', 'honeill-update-log') . '</h2>';
         if (!self::can_change_settings()) {
+            echo '<h2>' . esc_html__('Keeping entries', 'honeill-update-log') . '</h2>';
             /* translators: 1: number of entries kept, 2: days entries are kept. */
             echo '<p class="description">' . esc_html(sprintf(__('Keeps up to %1$s entries, pruned daily after %2$d days.', 'honeill-update-log'), number_format_i18n(self::max_rows()), self::retention_days())) . '</p>';
+            echo '<h2>' . esc_html__('Alerts', 'honeill-update-log') . '</h2>';
+            echo '<p class="description">' . esc_html__('A network administrator can set up email or webhook alerts here.', 'honeill-update-log') . '</p>';
             return;
         }
 
@@ -304,56 +306,41 @@ trait Honeill_UL_Admin
         self::nonce_field('honeill_ul_settings');
         echo '<input type="hidden" name="action" value="honeill_ul_settings">';
         echo '<input type="hidden" name="network" value="' . (is_network_admin() ? '1' : '0') . '">';
+        self::render_keeping();
+        self::render_alerts();
+        echo '<div class="honeill-ul-buttons">';
+        submit_button(__('Save settings', 'honeill-update-log'), 'primary', 'save', false, array('id' => 'honeill-ul-settings-save'));
+        submit_button(__('Save and send a test', 'honeill-update-log'), 'secondary', 'test', false, array('id' => 'honeill-ul-alerts-test'));
+        echo '</div></form>';
+    }
+
+    private static function render_keeping(): void
+    {
+        echo '<h2>' . esc_html__('Keeping entries', 'honeill-update-log') . '</h2>';
         echo '<table class="form-table" role="presentation"><tr><th scope="row"><label for="honeill-ul-days">' . esc_html__('Delete entries older than', 'honeill-update-log') . '</label></th><td>';
         echo '<input id="honeill-ul-days" type="number" min="30" max="3650" name="retention_days" value="' . esc_attr((string) self::retention_days()) . '" class="small-text" aria-describedby="honeill-ul-days-help"> ' . esc_html__('days', 'honeill-update-log');
         echo '<p class="description" id="honeill-ul-days-help">' . esc_html__('Between 30 days and 10 years. Keep it no longer than you need: the log records who made each change.', 'honeill-update-log') . '</p></td></tr>';
         echo '<tr><th scope="row"><label for="honeill-ul-rows">' . esc_html__('Keep at most', 'honeill-update-log') . '</label></th><td>';
         echo '<input id="honeill-ul-rows" type="number" min="500" max="100000" step="100" name="max_rows" value="' . esc_attr((string) self::max_rows()) . '" class="small-text"> ' . esc_html__('entries', 'honeill-update-log') . '</td></tr></table>';
-        submit_button(__('Save', 'honeill-update-log'), 'secondary', 'submit', true, array('id' => 'honeill-ul-settings-save'));
-        echo '</form>';
     }
 
-    public static function save_settings(): void
+    private static function render_alerts(): void
     {
-        if (!self::can_change_settings()) {
-            wp_die(esc_html__('You do not have permission to do this.', 'honeill-update-log'));
-        }
-        check_admin_referer('honeill_ul_settings');
-
-        // phpcs:disable WordPress.Security.NonceVerification.Missing -- verified by check_admin_referer() above
-        $days = isset($_POST['retention_days']) ? absint($_POST['retention_days']) : self::RETENTION_DAYS;
-        $rows = isset($_POST['max_rows']) ? absint($_POST['max_rows']) : self::MAX_ROWS;
-        $network = !empty($_POST['network']);
-        // phpcs:enable WordPress.Security.NonceVerification.Missing
-
-        update_option(self::OPT_RETENTION, max(30, min(3650, $days)), false);
-        update_option(self::OPT_MAX_ROWS, max(500, min(100000, $rows)), false);
-        self::prune();
-
-        $base = $network ? network_admin_url('settings.php') : admin_url('tools.php');
-        wp_safe_redirect(add_query_arg(array('page' => self::PAGE, 'tab' => 'settings', 'honeill_ul_notice' => 'saved'), $base));
-        exit;
-    }
-
-    private static function render_notifications(): void
-    {
-        echo '<h2>' . esc_html__('Alerts', 'honeill-update-log') . '</h2>';
-        if (!self::can_change_settings()) {
-            echo '<p class="description">' . esc_html__('A network administrator can set up email or webhook alerts here.', 'honeill-update-log') . '</p>';
-            return;
-        }
         $n = 'Honeill_UL_Notifications';
-        echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '">';
-        self::nonce_field('honeill_ul_notifications');
-        echo '<input type="hidden" name="action" value="honeill_ul_notifications">';
-        echo '<input type="hidden" name="network" value="' . (is_network_admin() ? '1' : '0') . '">';
+        echo '<h2>' . esc_html__('Alerts', 'honeill-update-log') . '</h2>';
         echo '<table class="form-table" role="presentation">';
-        echo '<tr><th scope="row"><label for="honeill-ul-notify">' . esc_html__('Send an alert for', 'honeill-update-log') . '</label></th><td><select id="honeill-ul-notify" name="notify">';
+        echo '<tr><th scope="row"><label for="honeill-ul-notify">' . esc_html__('Send an alert for', 'honeill-update-log') . '</label></th><td><select id="honeill-ul-notify" name="notify" aria-describedby="honeill-ul-notify-help">';
         foreach (array('off' => __('Nothing (off)', 'honeill-update-log'), 'failures' => __('Failed updates and installs only', 'honeill-update-log'), 'all' => __('Every change', 'honeill-update-log')) as $value => $label) {
             echo '<option value="' . esc_attr($value) . '"' . selected($n::mode(), $value, false) . '>' . esc_html($label) . '</option>';
         }
-        echo '</select><p class="description">' . esc_html__('Changes made together, like a bulk update, arrive as one message.', 'honeill-update-log') . '</p></td></tr>';
-        echo '<tr><th scope="row"><label for="honeill-ul-emails">' . esc_html__('Email to', 'honeill-update-log') . '</label></th><td><input id="honeill-ul-emails" name="emails" type="text" class="honeill-ul-field" value="' . esc_attr((string) get_option($n::OPT_EMAILS, '')) . '" placeholder="' . esc_attr((string) get_option('admin_email')) . '" aria-describedby="honeill-ul-emails-help">';
+        echo '</select><p class="description" id="honeill-ul-notify-help">' . esc_html__('Changes made together, like a bulk update, arrive as one message.', 'honeill-update-log') . '</p></td></tr>';
+        $emails = (string) get_option($n::OPT_EMAILS, '');
+        $refused = $n::refused_emails($emails);
+        echo '<tr><th scope="row"><label for="honeill-ul-emails">' . esc_html__('Email to', 'honeill-update-log') . '</label></th><td><input id="honeill-ul-emails" name="emails" type="email" multiple class="honeill-ul-field" value="' . esc_attr($emails) . '" placeholder="' . esc_attr((string) get_option('admin_email')) . '" aria-describedby="' . ($refused ? 'honeill-ul-emails-refused ' : '') . 'honeill-ul-emails-help"' . ($refused ? ' aria-invalid="true"' : '') . '>';
+        if ($refused) {
+            /* translators: %s: what was typed, one or more, with commas between them. */
+            echo '<p class="honeill-ul-failed" id="honeill-ul-emails-refused">' . esc_html(sprintf(__('Not an email address, so nothing is sent to it: %s', 'honeill-update-log'), implode(', ', $refused))) . '</p>';
+        }
         echo '<p class="description" id="honeill-ul-emails-help">' . esc_html__('Separate addresses with commas. Leave empty to use the site\'s admin email.', 'honeill-update-log') . '</p></td></tr>';
         // Write-only, like a password: the saved address is never sent back to the browser.
         $saved_hook = (string) get_option($n::OPT_WEBHOOK, '');
@@ -372,23 +359,21 @@ trait Honeill_UL_Admin
         }
         echo '</fieldset></td></tr>';
         echo '</table>';
-        echo '<div class="honeill-ul-buttons">';
-        submit_button(__('Save alerts', 'honeill-update-log'), 'primary', 'save', false, array('id' => 'honeill-ul-alerts-save'));
-        submit_button(__('Save and send a test', 'honeill-update-log'), 'secondary', 'test', false, array('id' => 'honeill-ul-alerts-test'));
-        echo '</div></form>';
     }
 
-    public static function save_notifications(): void
+    public static function save_settings(): void
     {
         if (!self::can_change_settings()) {
-            wp_die(esc_html__('You do not have permission to do this.', 'honeill-update-log'));
+            wp_die(esc_html__('You do not have permission to do this.', 'honeill-update-log'), '', array('response' => 403));
         }
-        check_admin_referer('honeill_ul_notifications');
+        check_admin_referer('honeill_ul_settings');
         $n = 'Honeill_UL_Notifications';
 
         // phpcs:disable WordPress.Security.NonceVerification.Missing -- verified by check_admin_referer() above
+        $days = isset($_POST['retention_days']) ? absint($_POST['retention_days']) : self::RETENTION_DAYS;
+        $rows = isset($_POST['max_rows']) ? absint($_POST['max_rows']) : self::MAX_ROWS;
         $mode = isset($_POST['notify']) ? sanitize_key(wp_unslash($_POST['notify'])) : 'off';
-        $emails = isset($_POST['emails']) ? implode(', ', $n::parse_emails(sanitize_text_field(wp_unslash($_POST['emails'])))) : '';
+        $emails = isset($_POST['emails']) ? sanitize_text_field(wp_unslash($_POST['emails'])) : '';
         $raw = isset($_POST['webhook']) ? trim(esc_url_raw(wp_unslash($_POST['webhook']))) : '';
         $remove = !empty($_POST['webhook_remove']);
         // Blank keeps the saved webhook (it is never shown, so the field is always blank); "Remove" clears it.
@@ -398,15 +383,21 @@ trait Honeill_UL_Admin
         $network = !empty($_POST['network']);
         // phpcs:enable WordPress.Security.NonceVerification.Missing
 
+        update_option(self::OPT_RETENTION, max(30, min(3650, $days)), false);
+        update_option(self::OPT_MAX_ROWS, max(500, min(100000, $rows)), false);
+        self::prune();
+
+        // A mistyped address stays in the field, with a note beside it; recipients() only ever takes the good ones.
+        $refused = $n::refused_emails($emails);
         update_option($n::OPT_MODE, in_array($mode, array('off', 'failures', 'all'), true) ? $mode : 'off', false);
-        update_option($n::OPT_EMAILS, $emails, false);
+        update_option($n::OPT_EMAILS, $refused ? $emails : implode(', ', $n::parse_emails($emails)), false);
         if ($remove || $raw === '' || $webhook !== '') {
             update_option($n::OPT_WEBHOOK, $webhook, false); // a refused new address keeps the old one
         }
         update_option($n::OPT_WEEKLY, $weekly, false);
         $n::sync_schedule();
 
-        $notice = $raw !== '' && $webhook === '' ? 'webhook_bad' : 'saved';
+        $notice = $raw !== '' && $webhook === '' ? 'webhook_bad' : ($refused ? 'emails_bad' : 'saved');
         if ($test && $notice === 'saved') {
             if (!$n::recipients() && $n::webhook() === '') {
                 $notice = 'test_none';
@@ -426,83 +417,25 @@ trait Honeill_UL_Admin
 
     private static function render_diagnostics(): void
     {
-        $logger = 'Honeill_UL_Logger';
-        $level = $logger::level();
-        $setting = get_option('honeill_ul_log_level', array());
-        $names = array(1 => __('Error', 'honeill-update-log'), 2 => __('Warning', 'honeill-update-log'), 3 => __('Info', 'honeill-update-log'), 4 => __('Debug', 'honeill-update-log'));
-
-        echo '<p>' . esc_html__('What Honeill Update Log itself has been doing: problems writing to the log, alerts sent or refused, and clean-ups. The changes to your site are on the Log tab.', 'honeill-update-log') . '</p>';
-        if (self::can_change_settings()) {
-            echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '">';
-            self::nonce_field('honeill_ul_diagnostics');
-            echo '<input type="hidden" name="action" value="honeill_ul_diagnostics">';
-            echo '<input type="hidden" name="network" value="' . (is_network_admin() ? '1' : '0') . '">';
-            echo '<table class="form-table" role="presentation"><tr><th scope="row"><label for="honeill-ul-log-level">' . esc_html__('What to record', 'honeill-update-log') . '</label></th><td><select id="honeill-ul-log-level" name="level">';
-            foreach ($logger::levels() as $value => $label) {
-                echo '<option value="' . esc_attr((string) $value) . '"' . selected($level, $value, false) . '>' . esc_html($label) . '</option>';
-            }
-            echo '</select>';
-            if ($level === $logger::DEBUG && !empty($setting['until'])) {
-                /* translators: %s: date and time. */
-                echo '<p class="description">' . esc_html(sprintf(__('Debug logging switches itself off at %s.', 'honeill-update-log'), wp_date(get_option('date_format') . ' ' . get_option('time_format'), (int) $setting['until']))) . '</p>';
-            } else {
-                echo '<p class="description">' . esc_html__('Entries are kept for 30 days (at most 1,000). Webhook addresses are never recorded.', 'honeill-update-log') . '</p>';
-            }
-            echo '</td></tr></table>';
-            submit_button(__('Save', 'honeill-update-log'), 'primary', 'submit', false, array('id' => 'honeill-ul-log-save'));
-            echo '</form>';
-        }
-
-        $entries = $logger::entries($logger::DEBUG, 200);
-        echo '<h2>' . esc_html__('Recent entries', 'honeill-update-log') . '</h2>';
-        if (!$entries) {
-            echo '<p>' . esc_html__('Nothing recorded yet. Problems writing to the log or sending alerts will appear here.', 'honeill-update-log') . '</p>';
-            return;
-        }
-        echo '<table class="widefat striped"><caption class="screen-reader-text">' . esc_html__('Diagnostic entries, newest first', 'honeill-update-log') . '</caption><thead><tr><th scope="col">' . esc_html__('Time', 'honeill-update-log') . '</th><th scope="col">' . esc_html__('Level', 'honeill-update-log') . '</th><th scope="col">' . esc_html__('Message', 'honeill-update-log') . '</th></tr></thead><tbody>';
-        foreach ($entries as $row) {
-            $time = strtotime($row->logged_at . ' UTC');
-            echo '<tr><td>' . esc_html(wp_date(get_option('date_format') . ' ' . get_option('time_format'), $time ? $time : 0)) . '</td><td>' . esc_html($names[(int) $row->level] ?? '') . '</td><td>' . esc_html($row->message) . ' <code>' . esc_html($row->code) . '</code>';
-            if ($row->context !== '[]' && $row->context !== '') {
-                echo '<details><summary>' . esc_html__('Details', 'honeill-update-log') . '</summary><pre class="honeill-ul-log-context">' . esc_html((string) wp_json_encode(json_decode($row->context, true), JSON_PRETTY_PRINT)) . '</pre></details>';
-            }
-            echo '</td></tr>';
-        }
-        echo '</tbody></table>';
-
-        echo '<h2>' . esc_html__('Copy for support', 'honeill-update-log') . '</h2>';
-        echo '<p><label for="honeill-ul-log-export">' . esc_html__('The diagnostics as plain text, with secrets already removed.', 'honeill-update-log') . '</label></p>';
-        echo '<textarea id="honeill-ul-log-export" class="large-text code" rows="8" readonly>' . esc_textarea('Honeill Update Log ' . self::VERSION . ', WordPress ' . get_bloginfo('version') . ', PHP ' . PHP_VERSION . "\n" . $logger::export()) . '</textarea>';
-        echo '<div class="honeill-ul-actions"><button type="button" class="button" data-copy="honeill-ul-log-export">' . esc_html__('Copy to clipboard', 'honeill-update-log') . '</button><span role="status" class="honeill-ul-copied"></span>';
-        if (self::can_change_settings()) {
-            echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" data-confirm="' . esc_attr__('Delete every diagnostic entry? The update log itself isn\'t affected.', 'honeill-update-log') . '">';
-            self::nonce_field('honeill_ul_diagnostics');
-            echo '<input type="hidden" name="action" value="honeill_ul_diagnostics"><input type="hidden" name="clear" value="1">';
-            echo '<input type="hidden" name="network" value="' . (is_network_admin() ? '1' : '0') . '">';
-            submit_button(__('Clear diagnostics', 'honeill-update-log'), 'delete', 'submit', false, array('id' => 'honeill-ul-log-clear'));
-            echo '</form>';
-        }
-        echo '</div>';
+        Honeill_UL_Logger::screen(array(
+            'action' => 'honeill_ul_diagnostics',
+            'about' => __('What Honeill Update Log itself has been doing: problems writing to the log, alerts sent or refused, and clean-ups. The changes to your site are on the Log tab.', 'honeill-update-log'),
+            'never' => __('Webhook addresses are never recorded.', 'honeill-update-log'),
+            'help' => honeill_ul_help_url('troubleshooting'),
+            'manage' => self::can_change_settings(),
+        ));
     }
 
     public static function save_diagnostics(): void
     {
         if (!self::can_change_settings()) {
-            wp_die(esc_html__('You do not have permission to do this.', 'honeill-update-log'));
+            wp_die(esc_html__('You do not have permission to do this.', 'honeill-update-log'), '', array('response' => 403));
         }
         check_admin_referer('honeill_ul_diagnostics');
-        // phpcs:disable WordPress.Security.NonceVerification.Missing -- verified by check_admin_referer() above
-        $clear = isset($_POST['clear']);
-        $level = isset($_POST['level']) ? absint($_POST['level']) : Honeill_UL_Logger::WARNING;
-        $network = !empty($_POST['network']);
-        // phpcs:enable WordPress.Security.NonceVerification.Missing
-        if ($clear) {
-            Honeill_UL_Logger::clear();
-        } else {
-            Honeill_UL_Logger::set_level($level);
-        }
-        $base = $network ? network_admin_url('settings.php') : admin_url('tools.php');
-        wp_safe_redirect(add_query_arg(array('page' => self::PAGE, 'tab' => 'diagnostics', 'honeill_ul_notice' => $clear ? 'diag_clear' : 'diag_saved'), $base));
+        $cleared = isset($_POST['clear']);
+        $base = empty($_POST['network']) ? admin_url('tools.php') : network_admin_url('settings.php');
+        Honeill_UL_Logger::save();
+        wp_safe_redirect(add_query_arg(array('page' => self::PAGE, 'tab' => 'diagnostics', 'honeill_ul_notice' => $cleared ? 'diag_clear' : 'diag_saved'), $base));
         exit;
     }
 

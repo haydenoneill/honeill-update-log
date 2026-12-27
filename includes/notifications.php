@@ -55,6 +55,16 @@ final class Honeill_UL_Notifications
         return array_values(array_slice($out, 0, 20));
     }
 
+    /** @return string[] what stands in the list that isn't an email address, as it was typed */
+    public static function refused_emails(string $list): array
+    {
+        return array_values(array_filter(array_map('trim', preg_split('/[,;]+/', $list)), static function (string $part): bool {
+            return (bool) array_filter(preg_split('/\s+/', $part, -1, PREG_SPLIT_NO_EMPTY), static function (string $email): bool {
+                return !is_email(sanitize_email($email));
+            });
+        }));
+    }
+
     /** Only https URLs are accepted; anything else counts as no webhook. */
     public static function clean_webhook(string $url): string
     {

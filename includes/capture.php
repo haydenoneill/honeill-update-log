@@ -309,6 +309,9 @@ trait Honeill_UL_Capture
 
     private static function insert(string $event, string $type, string $name, string $slug, string $from, string $to, bool $success): void
     {
+        if (!empty($GLOBALS['honeill_ul_uninstalled'])) {
+            return; // uninstalled earlier in this request (uninstall.php): its tables have to stay gone
+        }
         global $wpdb;
 
         $uid = get_current_user_id();
@@ -333,8 +336,17 @@ trait Honeill_UL_Capture
             'user_id' => $uid,
             'user_name' => self::fit((string) $user_name, 191),
         );
+        $formats = array('%s', '%s', '%s', '%s', '%s', '%s', '%s', '%d', '%d', '%s');
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- writing to this plugin's own audit table; not cacheable
-        $ok = $wpdb->insert(self::table(), $entry, array('%s', '%s', '%s', '%s', '%s', '%s', '%s', '%d', '%d', '%s'));
+        $ok = $wpdb->insert(self::table(), $entry, $formats);
+        if ($ok === false && get_option(self::OPT_DB_VERSION) !== self::DB_VERSION) {
+            // The table is made on an admin page load, which a site on a network may never have had: make it now and try once more.
+            // It may not have had any request since the plugin was updated either, and until then its log keeps its earlier name.
+            honeill_ul_upgrade();
+            self::activate(); // the table, and the daily clean-up that keeps to the retention settings
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- as above
+            $ok = $wpdb->insert(self::table(), $entry, $formats);
+        }
 
         if ($ok === false) {
             Honeill_UL_Logger::error('insert_failed', __('A change couldn\'t be written to the log.', 'honeill-update-log'), array('event' => $event, 'item' => $entry['item_name'], 'db_error' => $wpdb->last_error));

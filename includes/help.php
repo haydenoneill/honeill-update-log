@@ -58,8 +58,8 @@ function honeill_ul_help_code($code) {
 
 /** The usage statistics paragraph of "Privacy and your data": the same promise in every Honeill plugin. */
 function honeill_ul_help_statistics() {
-    return '<p>' . esc_html__('Usage statistics are off unless an administrator turns them on. When they are on, the plugin sends its author your site address and basic technical details (plugin, WordPress, PHP and database versions, language, theme, web server type, memory limit, and how many users, posts, pages and media items the site has) once a week. Nothing about your visitors or your content is sent. Where the plugin can also send feature counts (a few figures about how it is used), that is a separate question, and they are only sent with their own yes. Turning statistics off, or deleting the plugin, asks for your site\'s data to be erased.', 'honeill-update-log')
-        . ' <a href="' . esc_url(Honeill_UL_Telemetry::PRIVACY_URL) . '">' . esc_html__('What is sent and why', 'honeill-update-log') . '</a></p>';
+    return '<p>' . esc_html__('Usage statistics are off unless an administrator turns them on. When they are on, the plugin sends its author, Hayden O\'Neill, a short technical report once a week: a random ID for the site, the plugin, WordPress, PHP and database versions, language, web server type, memory limit, whether it is a multisite network or a test site, and how many posts and media items it has. Your site\'s address, its content and anything about an individual visitor are not sent. Where the plugin can also send feature counts (a few figures about how it is used), that is a separate question, and they are only sent with their own yes. Turning statistics off, or deleting the plugin, asks for what was sent to be erased.', 'honeill-update-log')
+        . ' <a href="' . esc_url(Honeill_UL_Telemetry::PRIVACY_URL) . '" rel="noreferrer">' . esc_html__('What is sent and why', 'honeill-update-log') . '</a></p>';
 }
 
 /** The "Get help" section, the same in every Honeill plugin. */
@@ -110,9 +110,9 @@ function honeill_ul_help_sections() {
             . honeill_ul_help_terms(array(
                 __('Send an alert for', 'honeill-update-log') => __('"Nothing (off)" sends no alerts. "Failed updates and installs only" tells you when something goes wrong, which suits most sites. "Every change" also tells you about every successful one; changes made together, such as a bulk update, arrive as one message.', 'honeill-update-log'),
                 __('Email to', 'honeill-update-log') => __('Who gets the alerts. Separate several addresses with commas, or leave it empty to use the site\'s admin email.', 'honeill-update-log'),
-                __('Webhook (optional)', 'honeill-update-log') => __('For a message in Slack, Discord or a similar app instead of, or as well as, email: paste the "incoming webhook" address the app gives you. Treat it like a password. Once saved it is never shown again.', 'honeill-update-log'),
+                __('Webhook (optional)', 'honeill-update-log') => __('For a message in Slack, Discord or a similar app instead of, or as well as, email: paste the "incoming webhook" address the app gives you. Treat it like a password. Once saved, only its host name and last four characters are shown.', 'honeill-update-log'),
                 __('Weekly summary', 'honeill-update-log') => __('One email every Monday at 8am, site time, listing the week\'s changes. Nothing is sent in a week with no changes.', 'honeill-update-log'),
-                __('Save and send a test', 'honeill-update-log') => __('Saves the alert settings and sends a test message straight away, so you know alerts will reach you before you need one.', 'honeill-update-log'),
+                __('Save and send a test', 'honeill-update-log') => __('Saves everything on the tab and sends a test message straight away, so you know alerts will reach you before you need one.', 'honeill-update-log'),
             ))
             . '<h3>' . esc_html__('Elsewhere', 'honeill-update-log') . '</h3>'
             . honeill_ul_help_terms(array(
@@ -140,7 +140,7 @@ function honeill_ul_help_sections() {
     $sections['privacy'] = array(
         'title' => __('Privacy and your data', 'honeill-update-log') ,
         'html' => '<p>' . esc_html__('The log is kept in your own site\'s database and nowhere else. It records the name and user ID of whoever made each change, which is personal data, so it works with WordPress\'s own tools: Tools → Export Personal Data includes a person\'s entries, and Tools → Erase Personal Data replaces their name with "Deleted user" while keeping the record of what changed.', 'honeill-update-log') . '</p>'
-            . '<p>' . esc_html__('Entries only leave your site if you turn alerts on, and then only to the email addresses and webhook you chose. Suggested wording for your privacy policy is under Settings → Privacy → Policy guide.', 'honeill-update-log') . '</p>'
+            . '<p>' . esc_html__('Entries only leave your site if you turn on alerts or the weekly summary, and then only to the email addresses and webhook you chose. Suggested wording for your privacy policy is under Settings → Privacy → Policy Guide.', 'honeill-update-log') . '</p>'
             . honeill_ul_help_statistics()
             . '<p>' . esc_html__('Deleting the plugin removes the log, its settings and its diagnostics from this site. Export the log first if you need to keep it.', 'honeill-update-log') . '</p>',
     );

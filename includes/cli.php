@@ -49,6 +49,11 @@ final class Honeill_UL_CLI
     public function list_($args, $assoc): void
     {
         $filters = Honeill_UL::clean_filters($assoc);
+        foreach (array('event', 'type', 'from', 'to') as $name) {
+            if (($assoc[$name] ?? '') !== '' && $filters[$name] === '') { // left out, it would list everything
+                WP_CLI::error("Not a value --{$name} takes: {$assoc[$name]}. See wp help honeill-update-log list.");
+            }
+        }
         $limit = max(1, min(10000, (int) ($assoc['limit'] ?? 50)));
         $result = Honeill_UL::query($filters, $limit);
 
@@ -99,16 +104,6 @@ final class Honeill_UL_CLI
      */
     public function diagnostics($args, $assoc): void
     {
-        if (($args[0] ?? '') === 'clear') {
-            Honeill_UL_Logger::clear();
-            WP_CLI::success('Diagnostics cleared.');
-            return;
-        }
-        $names = array(1 => 'error', 2 => 'warning', 3 => 'info', 4 => 'debug');
-        $rows = array();
-        foreach (Honeill_UL_Logger::entries(Honeill_UL_Logger::DEBUG, max(1, (int) ($assoc['limit'] ?? 50))) as $row) {
-            $rows[] = array('time' => $row->logged_at, 'level' => $names[(int) $row->level] ?? '', 'code' => $row->code, 'message' => $row->message, 'context' => $row->context);
-        }
-        WP_CLI\Utils\format_items($assoc['format'] ?? 'table', $rows, array('time', 'level', 'code', 'message', 'context'));
+        Honeill_UL_Logger::cli($args, $assoc);
     }
 }

@@ -4,7 +4,7 @@ Tags: audit log, activity log, plugins, themes, update history
 Requires at least: 5.8
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 1.8.2
+Stable tag: 1.8.3
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -25,7 +25,7 @@ For every event it records:
 
 View the log under **Tools → Honeill Update Log**. Filter it by event, type, person and date range, search it, page through it, and export what you're looking at to CSV. A "Recent plugin and theme changes" widget on the Dashboard shows the latest five. On multisite, the network admin has its own view under **Settings → Honeill Update Log**. Old entries are pruned automatically, after a period you choose.
 
-**Alerts:** get an email, or a message in Slack, Discord or any webhook, when something changes or only when an update fails. Changes made together, like a bulk update, arrive as one message. Alerts are sent in the background, so updating never waits for your mail server or Slack, and if a message can't be delivered it's tried again over the next couple of hours. You can also get a weekly summary email every Monday at 8am in your site's time zone. Set it up on the Settings tab, and use "Save and send a test" to check it works. Once saved, the webhook address is never shown on screen again, so it can't be read over your shoulder or copied from the page.
+**Alerts:** get an email, or a message in Slack, Discord or any webhook, when something changes or only when an update fails. Changes made together, like a bulk update, arrive as one message. Alerts are sent in the background, so updating never waits for your mail server or Slack, and if a message can't be delivered it's tried again over the next couple of hours. You can also get a weekly summary email every Monday at 8am in your site's time zone. Set it up on the Settings tab, and use "Save and send a test" to check it works. Once saved, only the webhook's host name and last four characters are shown, so it can't be copied from the page.
 
 **Diagnostics:** if the plugin itself has a problem, such as a database write that failed or an alert that couldn't be sent, it's recorded on the Diagnostics tab and flagged in Site Health. You choose how much detail to record, and debug detail switches itself off after 24 hours.
 
@@ -35,9 +35,9 @@ Unlike the big all-in-one activity loggers, this does one thing: plugin, theme a
 
 A shop's checkout stops working on a Tuesday morning. The log shows that three plugins updated themselves overnight, one of them a payment add-on that went from 4.2 to 5.0. The owner rolls that one back and the checkout works again, without guessing.
 
-= Privacy / data =
+= Privacy =
 
-Everything is stored in your own database. The log only leaves your site if you turn on alerts, and then only to the email addresses and webhook you choose. The other outside connection is the optional usage statistics below, which are off unless you opt in.
+Everything is stored in your own database. The log only leaves your site if you turn on alerts or the weekly summary, and then only to the email addresses and webhook you choose. The other outside connection is the optional usage statistics below, which are off unless you opt in.
 
 The log records the display name (or login) and user ID of the logged-in user who made each change, so it holds personal data about your site's administrators (never about visitors). The plugin:
 
@@ -67,12 +67,12 @@ Names from before version 1.7.0 (`honeill_update_log_…` and the `Honeill_Updat
 
 **Alert webhook (optional, off by default).** If you enter a webhook address on the Settings tab, the plugin sends a short JSON message to that address when a change matches your alert setting, and when you click "Save and send a test". The message holds the site name, what changed, the versions, the name of the person who made the change and a link to the log. The service is whichever one you choose (for example Slack: https://slack.com/terms-of-service and https://slack.com/trust/privacy/privacy-policy, or Discord: https://discord.com/terms and https://discord.com/privacy). Nothing is sent if the field is empty.
 
-**Optional usage statistics:**
+Optional usage statistics:
 
-* **Service:** Honeill plugin usage statistics (`https://plugin-telemetry.haydenoneill.co.uk/api/v1/report` and `/api/v1/forget`), run by the plugin's author.
+* **Service:** Honeill plugin usage statistics (`https://plugin-telemetry.haydenoneill.co.uk/api/v1/report` and `/api/v1/forget`), run by the plugin's author, Hayden O'Neill.
 * **Only if you opt in.** Honeill Update Log sends nothing until an administrator clicks "Allow" on the one-time notice (or turns it on in the plugin settings). It is off by default and can be turned off at any time.
-* **When it connects:** once shortly after you opt in, then once a week. When you opt out or delete the plugin, it asks for your site's data to be erased, and keeps asking for up to a day if the request fails; anything not erased that way is deleted automatically after 12 months without a report.
-* **What is sent:** the plugin name and version, a random ID created for your site, your site address, WordPress/PHP/database versions, site language, whether it is a multisite, the number of users, published posts, published pages and media items, the web server type (for example Apache or nginx, without its version), the active theme's name and the PHP memory limit. Your site address can identify you or your business, so it is treated as personal data; no content, passwords or anything about your visitors is sent.
+* **When it connects:** shortly after you opt in, again about an hour later, then once a week, and when you change what you share. When you opt out, it asks for what it sent about your site to be erased, and keeps asking for up to a day if the request fails; when you delete the plugin, it asks once. Anything not erased that way is deleted automatically after 12 months without a report.
+* **What is sent:** the plugin name and version, a random ID created for your site, WordPress/PHP/database versions, site language, whether it is a multisite, whether it is a test site (a staging or local copy), the number of published posts and media items, the web server type (for example Apache or nginx, without its version) and the PHP memory limit. Your site's address is not sent, and neither is any content, password or information about your users or visitors. Like every request, it comes from your server's IP address, which is not stored with the report; the company that hosts the service may keep it in its request logs.
 * **Feature counts, only with a separate yes (asked as its own question after you allow usage statistics):** how many changes and failed changes were logged in the past week, which alerts are switched on, whether a webhook and the weekly summary are set up, and how many days entries are kept. Never what changed, who changed it or the webhook address. From 1.8.0 there is one more: whether anything on the site still uses the names this plugin's action and filters had before 1.7.0 (yes or no, never which or how often), so the old names are only retired once nobody relies on them. Sites that agreed to usage statistics before feature counts existed are asked again, and send none unless they agree. Whenever a count is added, sites that already share feature counts are asked again with the new one named, and send it only if they agree.
 * **Privacy policy:** https://plugin-telemetry.haydenoneill.co.uk/privacy?utm_source=honeill-update-log&utm_medium=wordpress-org&utm_campaign=usage-statistics
 * **Terms of use:** https://plugin-telemetry.haydenoneill.co.uk/terms?utm_source=honeill-update-log&utm_medium=wordpress-org&utm_campaign=usage-statistics
@@ -129,6 +129,18 @@ On the Help tab under Tools → Honeill Update Log: getting started, every setti
 5. The Dashboard box with the latest changes.
 
 == Changelog ==
+
+= 1.8.3 =
+* Fixed: updating from version 1.6.0 or earlier stopped the whole site with a critical error if an administrator had ever closed the usage statistics question with the X. The update now goes through, and a site it stopped works again as soon as this version is in place.
+* Fixed: on a multisite network, a change made on a site whose dashboard had never been opened (by a script or another plugin, for example) was not recorded, because that site had no log table yet. The table is now made when the first change needs it. Single sites were never affected.
+* Fixed: uninstalling with WP-CLI in one step (`wp plugin uninstall honeill-update-log --deactivate`) left one of the plugin's tables and a setting behind.
+* Fixed: the Settings tab had two Save buttons, and each lost what had just been changed in the other half. There is now one for the whole tab.
+* Fixed: a mistyped address under "Email to" was left out without a word. It now stays in the box, with a note beside it that names it.
+* `wp honeill-update-log list` says so when a filter's value isn't one, instead of listing everything.
+* Usage statistics (only if you allowed them) hold less: your site's address, the theme's name and the numbers of users and pages are no longer sent, and those already stored have been deleted. Instead of the address they say whether it is a test site. The question names the plugin's author, and opening "What is sent and why" no longer tells that page which site you came from.
+* The readme, the Help tab and the suggested privacy text say that the weekly summary also sends names by email, and what is still shown of a saved webhook address.
+* The Diagnostics tab is now the same in every Honeill plugin: entries can be filtered by level, and "Copy for support" is there before anything has been recorded.
+* After you turn usage statistics on or off, the page says at the top what holds now, and screen readers hear it.
 
 = 1.8.2 =
 * The External services section now links to the terms of use as well as the privacy policy, and a short disclaimer is added to the description. Links to the usage statistics pages say which plugin they came from. No other changes.
@@ -224,6 +236,9 @@ On the Help tab under Tools → Honeill Update Log: getting started, every setti
 * Initial release: logs plugin install, update (from/to version), activate, deactivate and delete, with user, timestamp and success. Tools screen with filtering, pagination, CSV export and daily auto-prune.
 
 == Upgrade Notice ==
+
+= 1.8.3 =
+On a multisite network, changes are now recorded on sites whose dashboard has never been opened. Nothing needs doing.
 
 = 1.8.2 =
 Readme and link updates only. Nothing else changes.
