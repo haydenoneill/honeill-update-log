@@ -1,0 +1,24 @@
+{
+  "slug": "honeill-update-log",
+  "prefix": "honeill_ul",
+  "requiresPhp": "7.4",
+  "port": 8881,
+  "companions": [],
+  "screens": [
+    { "name": "Log", "path": "/wp-admin/tools.php?page=honeill-update-log", "allow": ["administrator"] },
+    { "name": "Settings", "path": "/wp-admin/tools.php?page=honeill-update-log&tab=settings", "allow": ["administrator"] },
+    { "name": "Diagnostics", "path": "/wp-admin/tools.php?page=honeill-update-log&tab=diagnostics", "allow": ["administrator"] },
+    { "name": "Help", "path": "/wp-admin/tools.php?page=honeill-update-log&tab=help", "allow": ["administrator"] },
+    { "name": "Dashboard widget", "path": "/wp-admin/index.php", "within": "#honeill_ul_recent", "allow": ["administrator"] }
+  ],
+  "adminPost": [
+    { "action": "honeill_ul_clear", "allow": ["administrator"] },
+    { "action": "honeill_ul_diagnostics", "allow": ["administrator"] },
+    { "action": "honeill_ul_export", "allow": ["administrator"] },
+    { "action": "honeill_ul_settings", "allow": ["administrator"] },
+    { "action": "honeill_ul_telemetry", "allow": ["administrator"] }
+  ],
+  "ajax": [],
+  "rest": [],
+  "accessibilityExceptions": []
+}
