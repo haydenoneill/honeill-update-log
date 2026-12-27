@@ -12,7 +12,7 @@ trait Honeill_UL_Export
     public static function export(): void
     {
         if (!current_user_can('manage_options') && !current_user_can('manage_network_options')) {
-            wp_die(esc_html__('You do not have permission to do this.', 'honeill-update-log'));
+            wp_die(esc_html__('You do not have permission to do this.', 'honeill-update-log'), '', array('response' => 403));
         }
         check_admin_referer('honeill_ul_export');
 
@@ -68,7 +68,7 @@ trait Honeill_UL_Export
     public static function clear(): void
     {
         if (!self::can_clear()) {
-            wp_die(esc_html__('You do not have permission to clear the log.', 'honeill-update-log'));
+            wp_die(esc_html__('You do not have permission to clear the log.', 'honeill-update-log'), '', array('response' => 403));
         }
         check_admin_referer('honeill_ul_clear');
 

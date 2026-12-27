@@ -42,7 +42,7 @@ $GLOBALS['cron'] = array();
 $GLOBALS['in_cron'] = false;
 $GLOBALS['webhook_status'] = 200;
 function wp_next_scheduled() { return false; }
-function wp_schedule_event() { return true; }
+function wp_schedule_event($time, $recurrence, $hook) { $GLOBALS['repeating'][$hook] = $recurrence; return true; }
 function wp_schedule_single_event($time, $hook, $args = array()) { $GLOBALS['cron'][] = compact('time', 'hook', 'args'); return true; }
 $GLOBALS['event'] = false;
 $GLOBALS['cleared'] = array();
@@ -63,9 +63,13 @@ final class Fake_WPDB
     public $insert_id = 0;
     public $last_error = '';
     public $fail = false;
+    public $missing = false;
+    public function get_charset_collate() { return ''; }
+    public function esc_like($s) { return $s; }
+    public function get_var($sql) { $this->last_error = ''; return $this->missing ? null : 'wp_honeill_ul_entries'; } // as WordPress does, a query clears the error before it
     public function prepare($sql, ...$args) { return $sql; }
     public function get_row($sql) { $log = array_filter($this->rows, function ($r) { return $r['table'] === 'wp_honeill_ul_entries'; }); return (object) array('total' => count($log), 'failed' => count(array_filter($log, function ($r) { return empty($r['success']); }))); }
-    public function insert($table, $data) { if ($this->fail && $table === 'wp_honeill_ul_entries') { $this->last_error = 'Table is full'; return false; } $this->rows[] = array('table' => $table) + $data; $this->insert_id = count($this->rows); return 1; }
+    public function insert($table, $data) { if ($this->missing && $table === 'wp_honeill_ul_entries') { $this->last_error = "Table 'wp_honeill_ul_entries' doesn't exist"; return false; } if ($this->fail && $table === 'wp_honeill_ul_entries') { $this->last_error = 'Table is full'; return false; } $this->rows[] = array('table' => $table) + $data; $this->insert_id = count($this->rows); return 1; }
 }
 $GLOBALS['wpdb'] = new Fake_WPDB();
 function register_activation_hook(...$a) {}
@@ -93,6 +97,7 @@ foreach (array('capture', 'query', 'privacy', 'admin', 'health', 'export', 'core
     require dirname(__DIR__) . '/includes/' . $honeill_ul_file . '.php';
 }
 Honeill_UL_Notifications::boot();
+function honeill_ul_upgrade() { $GLOBALS['upgraded'][] = $GLOBALS['dbdelta'] ?? 0; } // the one-time upgrade has its own checks (tests/upgrade.php)
 
 $failures = 0;
 function check(string $name, $actual, $expected): void
@@ -151,6 +156,43 @@ $GLOBALS['wpdb']->fail = false;
 $diag = array_values(array_filter($GLOBALS['wpdb']->rows, function ($r) { return $r['table'] === 'wp_honeill_ul_log'; }));
 check('a failed write is recorded in Diagnostics, with the database error', array(count($seen), $diag[0]['code'] ?? '', strpos($diag[0]['context'] ?? '', 'Table is full') !== false), array(1, 'insert_failed', true));
 
+// --- A site that has never made its table (on a network, one whose dashboard hasn't been opened): made on its first change. ---
+unset($GLOBALS['options']['honeill_ul_db_version']);
+$GLOBALS['wpdb']->missing = true;
+$GLOBALS['dbdelta'] = 0;
+$GLOBALS['upgraded'] = array();
+$GLOBALS['repeating'] = array();
+$insert->invoke(null, 'activate', 'plugin', 'Hello Dolly', 'hello.php', '', '1.7.2', true);
+check('a change on a site with no table yet makes the table and is recorded', array(count($seen), $seen[1]['item_name'] ?? '', $GLOBALS['dbdelta'], get_option('honeill_ul_db_version')), array(2, 'Hello Dolly', 1, '3'));
+check('and books the daily clean-up, or its entries would outlive the retention settings', $GLOBALS['repeating']['honeill_ul_prune'] ?? '', 'daily');
+check('after the one-time upgrade, or a log still under its earlier name would be left behind', $GLOBALS['upgraded'], array(0));
+$GLOBALS['wpdb']->fail = true;
+$insert->invoke(null, 'activate', 'plugin', 'Another', 'another.php', '', '1', true);
+$GLOBALS['wpdb']->fail = false;
+check('once the table is made, a failed write does not try to make it again', array(count($seen), $GLOBALS['dbdelta']), array(2, 1));
+
+// --- A database user who may not make tables: Diagnostics has the reason, as Site Health promises. ---
+unset($GLOBALS['options']['honeill_ul_db_version']);
+$GLOBALS['wpdb']->missing = true;
+$GLOBALS['dbdelta_error'] = 'CREATE command denied';
+$insert->invoke(null, 'activate', 'plugin', 'Third', 'third.php', '', '1', true);
+unset($GLOBALS['dbdelta_error']);
+$GLOBALS['dbdelta'] = 1;
+$diag = array_values(array_filter($GLOBALS['wpdb']->rows, function ($r) { return ($r['code'] ?? '') === 'table_missing'; }));
+check('a table that can\'t be made is recorded with the database error', array(count($diag), strpos($diag[0]['context'] ?? '', 'CREATE command denied') !== false), array(1, true));
+
+// --- Deactivated, uninstalled and deleted in one request, as WP-CLI does: the table that was just removed is not made again. ---
+unset($GLOBALS['options']['honeill_ul_db_version']);
+$GLOBALS['wpdb']->missing = true;
+$GLOBALS['honeill_ul_uninstalled'] = true;
+$rows = count($GLOBALS['wpdb']->rows);
+$insert->invoke(null, 'delete', 'plugin', 'Honeill Update Log', 'honeill-update-log/honeill-update-log.php', '', '1', true);
+check('once uninstalled, the plugin logs nothing more and makes no table', array(count($GLOBALS['wpdb']->rows) - $rows, $GLOBALS['dbdelta']), array(0, 1));
+check('uninstall.php says that it has run', strpos((string) file_get_contents(dirname(__DIR__) . '/uninstall.php'), "\$GLOBALS['honeill_ul_uninstalled'] = true;") !== false, true);
+unset($GLOBALS['honeill_ul_uninstalled']);
+$GLOBALS['wpdb']->missing = false;
+$GLOBALS['options']['honeill_ul_db_version'] = '3';
+
 // --- Uploading something already installed: WordPress's "replace?" pause isn't a failed install. ---
 $on_install = new ReflectionMethod($L, 'on_install');
 $on_install->setAccessible(true);
@@ -165,6 +207,8 @@ check('a genuinely failed install still is', array(count($seen), $seen[count($se
 // --- Alerts. ----------------------------------------------------------------------------------------
 $N = 'Honeill_UL_Notifications';
 check('email lists are tidied: invalid dropped, duplicates removed', $N::parse_emails('a@example.com, nope, A@example.com; b@example.com'), array('a@example.com', 'b@example.com'));
+check('what isn\'t an email address is named as it was typed', $N::refused_emails('bob at example, a@example.com;b@example.com c@example.com , nope'), array('bob at example', 'nope'));
+check('a list of good addresses, or an empty one, has nothing to name', array($N::refused_emails('a@example.com, b@example.com c@example.com;'), $N::refused_emails('')), array(array(), array()));
 check('an empty list falls back to the admin email', $N::recipients(), array('owner@example.com'));
 check('only https webhooks are accepted', array($N::clean_webhook('https://hooks.slack.com/services/T/B/x'), $N::clean_webhook('http://hooks.slack.com/x'), $N::clean_webhook('javascript:alert(1)')), array('https://hooks.slack.com/services/T/B/x', '', ''));
 $row = array('event' => 'update', 'item_type' => 'plugin', 'item_name' => 'Yoast SEO', 'version_from' => '26.4', 'version_to' => '26.5', 'user_name' => 'Hayden', 'success' => 1);
@@ -289,8 +333,11 @@ check('every other site uses the renamed table', $table->invoke(null), 'wp_honei
 // The one-time upgrade has its own stand-ins, so it runs in its own process
 passthru(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(__DIR__ . '/upgrade.php'), $upgrade_failed);
 $failures += $upgrade_failed ? 1 : 0;
-passthru(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(__DIR__ . '/telemetry.php'), $telemetry_failed);
-$failures += $telemetry_failed ? 1 : 0;
+// So have the checks of what every Honeill plugin shares
+foreach (array('telemetry', 'logger', 'uninstall') as $shared) {
+    passthru(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(__DIR__ . '/' . $shared . '.php'), $shared_failed);
+    $failures += $shared_failed ? 1 : 0;
+}
 // The old-names feature count needs hooks that behave as WordPress's do, so it has its own stand-ins as well
 passthru(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(__DIR__ . '/old-names.php'), $old_names_failed);
 $failures += $old_names_failed ? 1 : 0;

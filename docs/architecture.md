@@ -1,6 +1,6 @@
 # Honeill Update Log: architecture
 
-- **Last updated:** 2026-12-14 (version 1.7.0)
+- **Last updated:** 2026-12-25 (version 1.8.3)
 - **Standard:** workspace `docs/wordpress-plugin-standard.md` (naming, layout and help: §8 and workspace ADR 0013)
 - **Public API:** [`README.md`](../README.md)
 
@@ -35,17 +35,21 @@ includes/core.php           final class Honeill_UL: constants, per-request state
 includes/capture.php        trait Honeill_UL_Capture: the hooks above, insert()
 includes/query.php          trait Honeill_UL_Query: events(), types(), clean_filters(), build_where(), query(), prune()
 includes/privacy.php        trait Honeill_UL_Privacy: policy text, exporter, eraser
-includes/admin.php          trait Honeill_UL_Admin: menu, screen, Settings, Alerts and Diagnostics forms, dashboard widget
+includes/admin.php          trait Honeill_UL_Admin: menu, screen, the Settings tab (one form), Diagnostics tab, dashboard widget
 includes/health.php         trait Honeill_UL_Health: Site Health test
 includes/export.php         trait Honeill_UL_Export: CSV export, Clear log
 includes/notifications.php  final class Honeill_UL_Notifications: alerts, retries, weekly summary
 includes/help.php           the Help tab (shared renderer, this plugin's sections)
 includes/deprecated.php     names from before 1.7.0
 includes/cli.php            wp honeill-update-log (loaded under WP-CLI only)
-includes/logger.php, telemetry.php   shared files (prefixed)
+includes/logger.php, telemetry.php, uninstall.php   shared files (prefixed); the last is for uninstall.php only
 assets/admin.css, admin.js  the screen and the dashboard widget
 uninstall.php               removes everything, under current and earlier names
-tests/run.php, upgrade.php, telemetry.php  logic, Public API, upgrade and consent checks
+tests/run.php, upgrade.php, telemetry.php, logger.php, uninstall.php  logic, Public API, upgrade, consent, Diagnostics and uninstall checks
+tests/check.sh              every check in one command (the ones CI runs)
+tests/guards.sh, package.sh, ships.txt   what the repository may hold, and exactly what ships
+tests/tools/                PHP_CodeSniffer and PHPStan, pinned with Composer
+tests/e2e/                  browser tests on a throwaway WordPress (Playwright)
 ```
 
 `Honeill_UL` stays one class because its hooks share state within a request: the version an item had before an update, whether its package installed, what a folder held before an upload overwrote it. Its methods are grouped into traits by area so no file is long; the constants and static properties stay in the class (PHP 7.4 has no trait constants). The split in 1.7.0 moved code without changing it.
@@ -54,7 +58,7 @@ tests/run.php, upgrade.php, telemetry.php  logic, Public API, upgrade and consen
 
 | Where | Name | Notes |
 |---|---|---|
-| Table | `{prefix}honeill_ul_entries` | The log: when, event, type, name, slug, versions, success, user ID and name. Pruned daily by age and row count |
+| Table | `{prefix}honeill_ul_entries` | The log: when, event, type, name, slug, versions, success, user ID and name. Pruned daily by age and row count. Made on activation or an admin page load, or by the first change on a site that has had neither (on a network) |
 | Table | `{prefix}honeill_ul_log` | Diagnostics (the shared logger), 30 days and 1,000 rows |
 | Option | `honeill_ul_db_version`, `_retention_days`, `_max_rows` | Schema version; how long and how many entries are kept |
 | Option | `honeill_ul_notify`, `_notify_emails`, `_notify_webhook`, `_weekly` | Alerts: off, failures or all; recipients; the webhook (a secret, never shown again or logged); weekly summary |
@@ -102,13 +106,20 @@ Nothing is written for a count the site hasn't agreed to. `includes/deprecated.p
 
 **Tools → Honeill Update Log → Help** has six sections: Getting started, Settings explained, Troubleshooting, Privacy and your data, For developers and Get help. Code samples, hooks and WP-CLI are shown there and in `README.md`, not on the site-owner tabs.
 
-The shared telemetry file keeps its few layout styles and its one-line dismiss script inline, so it stays self-contained and identical across plugins. Everything else is in `assets/`.
+The shared telemetry and logger files keep their few layout styles and one-line scripts inline, so they stay self-contained and identical across plugins. Everything else is in `assets/`.
 
 ## Testing
 
-- `tests/run.php`: filters and the WHERE clause, version labels, capture of installs, updates and deletions, alert batching, retries and the weekly summary's timing, CSV safety, the Public API under both sets of names, and the table fallback.
+- `tests/check.sh`: everything below in one command, stopping at the first failure; `--quick` leaves the browser tests out, and a check's name runs it alone. CI runs the same checks, one a job.
+- `tests/run.php`: filters and the WHERE clause, version labels, capture of installs, updates and deletions, alert batching, retries and the weekly summary's timing, CSV safety, the Public API under both sets of names, the table fallback, and a change on a site that has no table yet.
 - `tests/upgrade.php`: the one-time upgrade, with its own WordPress stand-ins.
-- `tests/telemetry.php`: the shared consent steps for usage statistics, with their own WordPress stand-ins: what is shared after each answer, and that a count added later waits for its own yes.
+- `tests/telemetry.php`: the shared consent steps for usage statistics, with their own WordPress stand-ins: what is shared after each answer, and that a count added later waits for its own yes, and what the page says after an answer.
+- `tests/logger.php`: the shared Diagnostics tab: what it shows, saving the level, clearing, `diagnostics` in WP-CLI and the part of Site Health, with their own WordPress stand-ins.
+- `tests/uninstall.php`: the shared part of deleting the plugin: everything the log and the usage statistics store goes, on every site of a network, and the erase request is sent when it should be.
 - `tests/old-names.php`: the old-names feature count, with hooks that behave as WordPress's do: nothing is noted or sent before the site agrees, an old action or filter with a callback attached notes the day (and only the day), and a name nothing is attached to notes nothing.
-- CI: PHP 7.4 and 8.4 syntax, the tests, PHPCompatibility 7.4+, WordPress Plugin Check on the packaged build.
-- Staging (haydeno6.sg-host.com) before each minor release: update over the previous version with entries in the log, check they are all still there, every handler rejects a missing nonce, and a test alert arrives.
+- Coding standards and static analysis, with the tools pinned in `tests/tools` (`composer.lock`): PHPCompatibilityWP from the plugin's `Requires PHP` up, WordPress's checks as `.phpcs.xml.dist` selects them, and PHPStan as `phpstan.neon.dist` sets it (level 5, read as the oldest PHP in `tests/e2e/plugin.json`, with the WordPress and WP-CLI stubs; `phpstan-baseline.neon` holds the findings known and not fixed yet).
+- `tests/guards.sh`: no file is named like a confidential document, an environment file, a database export or a private key, none names a staging host, and the package is exactly the files in `tests/ships.txt`. `tests/package.sh` builds the package from this folder the way `git archive` does, through the `export-ignore` rules in `.gitattributes`.
+- `tests/e2e`: Playwright in Chromium against a throwaway WordPress. `boot.sh` builds the site with the plugin installed from its package, and a must-use plugin (`test-site.php`) answers every request to another host itself and sends no email. `plugin.json` lists the plugin's screens and admin-post actions with who may use them. The specs check that the plugin activates with nothing in the debug log; the journeys of this plugin (`specs/02-journeys.spec.js`: retention settings, the diagnostics log, the CSV export, a webhook address); that every screen opens with no error and no axe violation of WCAG 2.0, 2.1 or 2.2 at levels A and AA, each of the plugin's own with one `h1`, and every control reachable with Tab and showing its focus; that visitors, subscribers and editors are turned away from every screen and action, and an administrator without a valid nonce from every action; that the code registers no action or route `plugin.json` doesn't list; and that uninstalling removes everything the plugin stored (options, transients, meta, posts, tables, scheduled events, files in uploads), with no PHP error in the whole run and no request sent to another site.
+- CI (`.github/workflows/ci.yml`), on every pull request and push to `main`, once a week, and before a release: PHP syntax and the tests on PHP 7.4 and 8.4, coding standards, static analysis, the guards, WordPress Plugin Check on the packaged build, and the browser tests on the latest WordPress. The weekly run also tries WordPress nightly.
+- Before raising `Tested up to`, or after changing a screen, a form or `uninstall.php`: `tests/check.sh`. A new screen, admin-post or AJAX action or REST route is added to `tests/e2e/plugin.json` in the same change, and a new shipped file to `tests/ships.txt`.
+- The staging site before each minor release: update over the previous version with entries in the log, check they are all still there, every handler rejects a missing nonce, and a test alert arrives.
