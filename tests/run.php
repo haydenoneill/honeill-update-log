@@ -277,6 +277,9 @@ check('inside cron (automatic updates) alerts go straight away', array(count($GL
 // Weekly summary: Monday 08:00 London time on both sides of a clock change.
 check('next Monday 08:00 in winter (GMT)', gmdate('Y-m-d H:i', $N::next_monday(strtotime('2026-12-14 08:00:30 UTC'))), '2026-12-21 08:00');
 check('next Monday 08:00 in summer (BST)', gmdate('Y-m-d H:i', $N::next_monday(strtotime('2027-03-24 12:00 UTC'))), '2027-03-29 07:00');
+check('a summary switched on before 08:00 on a Monday goes out that day', gmdate('Y-m-d H:i', $N::next_monday(strtotime('2026-12-21 07:59:59 UTC'))), '2026-12-21 08:00');
+check('…by the site\'s clock, when it is still Sunday in UTC', gmdate('Y-m-d H:i', $N::next_monday(strtotime('2027-06-06 23:15 UTC'))), '2027-06-07 07:00');
+check('…and from 08:00 on it is the next week\'s', gmdate('Y-m-d H:i', $N::next_monday(strtotime('2026-12-21 08:00 UTC'))), '2026-12-28 08:00');
 
 // Upgrading from 1.6.0: its repeating weekly event is swapped for one booked Monday 8am at a time.
 $GLOBALS['options']['honeill_ul_weekly'] = '1';

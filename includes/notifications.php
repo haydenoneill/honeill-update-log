@@ -272,7 +272,8 @@ final class Honeill_UL_Notifications
     public static function next_monday(?int $now = null): int
     {
         $now = (new DateTimeImmutable('@' . ($now ?? time())))->setTimezone(wp_timezone());
-        return $now->modify('next monday 08:00')->getTimestamp();
+        // On a Monday, 'next monday' is a week away. Eight hours earlier it is still Sunday, so 08:00 that day counts.
+        return $now->modify('-8 hours')->modify('next monday 08:00')->getTimestamp();
     }
 
     /** The weekly summary email: everything from the last 7 days, or nothing if nothing changed. */
