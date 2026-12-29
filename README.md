@@ -1,4 +1,4 @@
-# Honeill Update Log
+# HONeill Update Log
 
 A focused audit log of plugin and theme installs, updates, activations, deactivations and deletions, and WordPress core updates. It records who did it, when, the from/to version, and whether it worked.
 
@@ -9,7 +9,7 @@ A focused audit log of plugin and theme installs, updates, activations, deactiva
 
 **Install it from WordPress.org:** <https://wordpress.org/plugins/honeill-update-log/>
 
-This file is for developers. Site owners: the WordPress.org description and FAQs are in [`readme.txt`](readme.txt), and the plugin has a **Help** tab under **Tools → Honeill Update Log**. How the plugin is put together is in [`docs/architecture.md`](docs/architecture.md).
+This file is for developers. Site owners: the WordPress.org description and FAQs are in [`readme.txt`](readme.txt), and the plugin has a **Help** tab under **Tools → HONeill Update Log**. How the plugin is put together is in [`docs/architecture.md`](docs/architecture.md).
 
 ## What it does
 
@@ -24,7 +24,7 @@ For every plugin, theme and core event:
 
 ## Using it
 
-View the log under **Tools → Honeill Update Log**. Filter by event, type, person and date range, search, page through results, and export what the filters show to CSV (streamed in pages, so large logs don't run out of memory; formula injection is neutralised). There's a Dashboard widget with the latest five changes, a network admin view on multisite, and WP-CLI (`wp honeill-update-log list`, `wp honeill-update-log prune`). By default the newest 5,000 entries are kept and anything older than a year is pruned daily; both limits can be changed.
+View the log under **Tools → HONeill Update Log**. Filter by event, type, person and date range, search, page through results, and export what the filters show to CSV (streamed in pages, so large logs don't run out of memory; formula injection is neutralised). There's a Dashboard widget with the latest five changes, a network admin view on multisite, and WP-CLI (`wp honeill-update-log list`, `wp honeill-update-log prune`). By default the newest 5,000 entries are kept and anything older than a year is pruned daily; both limits can be changed.
 
 From code, act on each entry as it is written (the full list is under Public API):
 
@@ -38,7 +38,7 @@ add_action( 'honeill_ul_logged', function ( $entry ) {
 
 ## Alerts
 
-Settings tab → **Alerts**: off, failed changes only, or every change, by email (comma-separated list, or the site admin email) and/or a webhook (Slack, Discord or any https address that accepts JSON; the body carries both `text` and `content`). Entries logged in the same request are batched into one message on `shutdown`, so a bulk update sends one alert. The message is queued as a single WP-Cron event (`honeill_ul_send_alert`, with `spawn_cron()` so it goes within seconds) instead of being sent during the request. A channel that fails is retried on its own after 5 minutes, 30 minutes and 2 hours, then given up and recorded as an error. Switching alerts off drops anything still queued. Two cases send straight away: inside cron (automatic updates are already in the background) and changes to Update Log itself, because a deactivated plugin can't run its queue. Site Health flags alerts more than an hour overdue (WP-Cron not running). Messages start with "[Honeill Update Log]", Slack text is escaped and Discord messages can't ping anyone. The webhook field is write-only: the saved address is never shown again, leaving it blank keeps it, and "Remove the saved webhook" clears it. Optional weekly summary every Monday at 08:00 in the site's time zone (`honeill_ul_weekly_summary`, booked one week at a time so it stays at 08:00 across clock changes), covering exactly the past seven days and skipped when nothing changed. Code: `includes/notifications.php`.
+Settings tab → **Alerts**: off, failed changes only, or every change, by email (comma-separated list, or the site admin email) and/or a webhook (Slack, Discord or any https address that accepts JSON; the body carries both `text` and `content`). Entries logged in the same request are batched into one message on `shutdown`, so a bulk update sends one alert. The message is queued as a single WP-Cron event (`honeill_ul_send_alert`, with `spawn_cron()` so it goes within seconds) instead of being sent during the request. A channel that fails is retried on its own after 5 minutes, 30 minutes and 2 hours, then given up and recorded as an error. Switching alerts off drops anything still queued. Two cases send straight away: inside cron (automatic updates are already in the background) and changes to Update Log itself, because a deactivated plugin can't run its queue. Site Health flags alerts more than an hour overdue (WP-Cron not running). Messages start with "[HONeill Update Log]", Slack text is escaped and Discord messages can't ping anyone. The webhook field is write-only: the saved address is never shown again, leaving it blank keeps it, and "Remove the saved webhook" clears it. Optional weekly summary every Monday at 08:00 in the site's time zone (`honeill_ul_weekly_summary`, booked one week at a time so it stays at 08:00 across clock changes), starting where the last one stopped (the first covers seven days) and skipped when nothing changed. Code: `includes/notifications.php`.
 
 ## Hardening
 
@@ -83,17 +83,17 @@ Saved options, both tables, scheduled events (alerts waiting to be sent included
 
 ## Naming and layout
 
-Every Honeill plugin follows the same standard (workspace `docs/wordpress-plugin-standard.md` §8):
+Every HONeill plugin follows the same standard (workspace `docs/wordpress-plugin-standard.md` §8):
 
 - **One prefix:** `honeill_ul_` for functions, options, transients, cron hooks, hooks, nonce and admin-post actions and both tables; `Honeill_UL…` / `HONEILL_UL_` for classes and constants; `honeill-ul-` for CSS classes, HTML ids and script and style handles. Names that are URLs or stored content keep the slug: the folder and main file, the text domain, the admin page slug (`honeill-update-log`) and the WP-CLI command.
-- **Layout:** a short main file; `includes/core.php` is the `Honeill_UL` class, and its methods live in one trait per area; alerts are their own class in `includes/notifications.php`. Admin CSS and JS are in `assets/`. `includes/logger.php`, `includes/telemetry.php`, `includes/uninstall.php` and `includes/upgrade.php` are shared across the Honeill plugins and differ only in the prefix (and, for the upgrade, its list of names). `includes/help.php` shares its renderer; its sections are this plugin's own.
+- **Layout:** a short main file; `includes/core.php` is the `Honeill_UL` class, and its methods live in one trait per area; alerts are their own class in `includes/notifications.php`. Admin CSS and JS are in `assets/`. `includes/logger.php`, `includes/telemetry.php`, `includes/uninstall.php` and `includes/upgrade.php` are shared across the HONeill plugins and differ only in the prefix (and, for the upgrade, its list of names). `includes/help.php` shares its renderer; its sections are this plugin's own.
 - **Stored names** from before the short prefix (`honeill_update_log_…`) are moved once per site by `includes/upgrade.php`, and `uninstall.php` removes both.
 
 The file-by-file map is in [`docs/architecture.md`](docs/architecture.md).
 
 ## Diagnostics
 
-Diagnostics tab: the shared Honeill logger (`includes/logger.php`, table `{prefix}honeill_ul_log`) records the plugin's own problems and activity: failed writes to the log (with the database error), the log table not being created, alerts sent or refused, pruning. The default level is errors and warnings; debug records every change captured and switches itself off after 24 hours. Webhook addresses are treated as secrets and never recorded. Site Health warns when the table is missing, alerts are stuck, or there were errors in the last 24 hours. A failed alert that will be retried is a warning; only the last failed try is an error.
+Diagnostics tab: the shared HONeill logger (`includes/logger.php`, table `{prefix}honeill_ul_log`) records the plugin's own problems and activity: failed writes to the log (with the database error), the log table not being created, alerts sent or refused, pruning. The default level is errors and warnings; debug records every change captured and switches itself off after 24 hours. Webhook addresses are treated as secrets and never recorded. Site Health warns when the table is missing, alerts are stuck, or there were errors in the last 24 hours. A failed alert that will be retried is a warning; only the last failed try is an error.
 
 ## Privacy
 

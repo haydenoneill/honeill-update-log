@@ -14,15 +14,16 @@ trait Honeill_UL_Privacy
         if (!function_exists('wp_add_privacy_policy_content')) {
             return;
         }
-        $content = '<p class="privacy-policy-tutorial">' . esc_html__('Honeill Update Log keeps an audit log of changes to plugins, themes and WordPress itself. It records the display name and user ID of the logged-in user who made each change. It records nothing about visitors. If you turn on alerts or the weekly summary, those details are also sent to the email addresses and webhook you choose (for example a Slack channel), so mention that service if you use one.', 'honeill-update-log') . '</p>'
+        $content = '<p class="privacy-policy-tutorial">' . esc_html__('HONeill Update Log keeps an audit log of changes to plugins, themes and WordPress itself. It records the display name and user ID of the logged-in user who made each change. It records nothing about visitors. If you turn on alerts or the weekly summary, those details are also sent to the email addresses and webhook you choose (for example a Slack channel), so mention that service if you use one.', 'honeill-update-log') . '</p>'
             . '<p><strong class="privacy-policy-tutorial">' . esc_html__('Suggested text:', 'honeill-update-log') . ' </strong>'
             /* translators: %d: number of days entries are kept. */
             . esc_html(sprintf(__('If you have an account on this site and install, update, activate, deactivate or delete a plugin or theme, or update WordPress, we record your name, your user ID, what changed and when, so we can keep the site secure and work out what caused a problem. These records stay on this site and are deleted after %d days. If alerts or the weekly summary are switched on, details of each change (including your name) are also emailed to the addresses the site chooses or posted to its chosen chat channel, where they are kept under those services\' own rules. You can ask for the records on this site to be exported, or for your name to be removed from them.', 'honeill-update-log'), self::retention_days())) . '</p>';
-        wp_add_privacy_policy_content(__('Honeill Update Log', 'honeill-update-log'), wp_kses_post($content));
+        wp_add_privacy_policy_content(__('HONeill Update Log', 'honeill-update-log'), wp_kses_post($content));
     }
 
-    public static function register_exporter(array $exporters): array
+    public static function register_exporter($exporters): array
     {
+        $exporters = (array) $exporters; // another plugin's filter can have forgotten to return it
         $exporters['honeill-update-log'] = array(
             'exporter_friendly_name' => __('Plugin and theme change log', 'honeill-update-log'),
             'callback' => array(__CLASS__, 'export_personal_data'),
@@ -30,8 +31,9 @@ trait Honeill_UL_Privacy
         return $exporters;
     }
 
-    public static function register_eraser(array $erasers): array
+    public static function register_eraser($erasers): array
     {
+        $erasers = (array) $erasers; // another plugin's filter can have forgotten to return it
         $erasers['honeill-update-log'] = array(
             'eraser_friendly_name' => __('Plugin and theme change log', 'honeill-update-log'),
             'callback' => array(__CLASS__, 'erase_personal_data'),

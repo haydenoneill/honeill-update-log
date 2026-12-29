@@ -1,7 +1,2 @@
 parameters:
-	ignoreErrors:
-		-
-			message: '#^Offset ''since'' does not exist on array\{event\: string, type\: string, user\: int, from\: string, to\: string, search\: string\}\.$#'
-			identifier: offsetAccess.notFound
-			count: 1
-			path: includes/core.php
+	ignoreErrors: []

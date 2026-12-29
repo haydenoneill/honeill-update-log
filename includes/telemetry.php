@@ -1,6 +1,6 @@
 <?php
 /**
- * Opt-in usage statistics for Honeill Update Log.
+ * Opt-in usage statistics for HONeill Update Log.
  *
  * Nothing is sent unless an administrator explicitly opts in. Once they do, the plugin sends a
  * small report once a week (a random ID, WordPress/PHP/database versions, language, multisite, test site,
@@ -32,7 +32,7 @@ final class Honeill_UL_Telemetry
     const FORGET_CRON = 'honeill_ul_telemetry_forget';
     const USER_LATER = 'honeill_ul_telemetry_later'; // user meta: when "dismiss" was clicked
     const LATER_PERIOD = 90 * DAY_IN_SECONDS;
-    // Shared by every Honeill plugin: "No thanks" in one stops them all asking; dismissing hides them all for a while.
+    // Shared by every HONeill plugin: "No thanks" in one stops them all asking; dismissing hides them all for a while.
     const SUITE_DECLINED = 'honeill_plugins_telemetry_declined';
     const SUITE_LATER = 'honeill_plugins_telemetry_later';
 
@@ -64,9 +64,10 @@ final class Honeill_UL_Telemetry
         add_action(self::FORGET_CRON, array(__CLASS__, 'retry_forget'));
         add_action('admin_enqueue_scripts', array(__CLASS__, 'enqueue'));
         add_action('admin_post_' . self::ACTION, array(__CLASS__, 'handle'));
-        // WordPress takes it out of the address once the page is open, so opening the page again doesn't say it again.
-        add_filter('removable_query_args', static function (array $names): array {
-            return array_merge($names, array(self::ACTION . '_said'));
+        // WordPress takes it out of the address once the page is open, so opening the page again doesn't say it again. No type
+        // is asked for: another plugin's filter can have forgotten to return the names, and this one runs on every admin page.
+        add_filter('removable_query_args', static function ($names): array {
+            return array_merge((array) $names, array(self::ACTION . '_said'));
         });
         register_deactivation_hook($plugin_file, array(__CLASS__, 'unschedule'));
     }
@@ -216,7 +217,7 @@ final class Honeill_UL_Telemetry
         wp_add_inline_script('honeill-ul-telemetry-said', "jQuery(function(){document.getElementById('honeill-ul-telemetry-said').focus();});");
     }
 
-    /** The one-time question: only for administrators, only on the plugin's own pages, until answered or dismissed. One Honeill question per page. */
+    /** The one-time question: only for administrators, only on the plugin's own pages, until answered or dismissed. One HONeill question per page. */
     private static function notice(): void
     {
         if (!empty($GLOBALS['honeill_plugins_telemetry_question_shown'])) {
@@ -239,13 +240,13 @@ final class Honeill_UL_Telemetry
         if ($question === 'more') {
             echo '<strong>' . esc_html__('Share more feature counts?', 'honeill-update-log') . '</strong> ';
             /* translators: %s: what the added feature counts are. */
-            echo esc_html(sprintf(__('Honeill Update Log already sends the feature counts you agreed to. This version can also send: %s. That is sent only if you say yes; nothing else changes.', 'honeill-update-log'), self::counts_text(self::agreed_list() + 1)));
+            echo esc_html(sprintf(__('HONeill Update Log already sends the feature counts you agreed to. This version can also send: %s. That is sent only if you say yes; nothing else changes.', 'honeill-update-log'), self::counts_text(self::agreed_list() + 1)));
         } elseif ($question === 'counts') {
             echo '<strong>' . esc_html__('Share feature counts too?', 'honeill-update-log') . '</strong> ';
             /* translators: %s: what the feature counts are. */
-            echo esc_html(sprintf(__('You already send basic usage statistics. Honeill Update Log can also send a few counts about how it is used: %s. No names, addresses or anything about individual visitors. Nothing extra is sent unless you agree.', 'honeill-update-log'), self::counts_text()));
+            echo esc_html(sprintf(__('You already send basic usage statistics. HONeill Update Log can also send a few counts about how it is used: %s. No names, addresses or anything about individual visitors. Nothing extra is sent unless you agree.', 'honeill-update-log'), self::counts_text()));
         } else {
-            echo '<strong>' . esc_html__('Help improve Honeill Update Log?', 'honeill-update-log') . '</strong> ';
+            echo '<strong>' . esc_html__('Help improve HONeill Update Log?', 'honeill-update-log') . '</strong> ';
             echo esc_html__('Allow it to send a short technical report to its author, Hayden O\'Neill, once a week: a random ID for this site, the plugin, WordPress, PHP and database versions, language, web server type, memory limit, whether it is a multisite network or a test site, and how many posts and media items it has. Your site\'s address, its content and anything about its users or visitors are left out. You can turn this off at any time in the plugin settings, which also asks for what was sent to be deleted.', 'honeill-update-log');
         }
         echo ' <a href="' . esc_url(self::PRIVACY_URL) . '" target="_blank" rel="noopener noreferrer">' . esc_html__('What is sent and why', 'honeill-update-log') . ' <span class="screen-reader-text">' . esc_html__('(opens in a new tab)', 'honeill-update-log') . '</span></a></p><div style="display:flex;flex-wrap:wrap;gap:8px;margin:0.5em 0">'; // a div, not a p: a form can't sit inside a p

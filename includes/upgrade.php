@@ -5,7 +5,7 @@
  * Version 1.7.0 gave every stored name the short honeill_ul_ prefix: options, user meta, scheduled events and
  * tables saved under the earlier honeill_update_log_ names are moved across once per site.
  *
- * Shared across the Honeill plugins: each copy differs only in the prefix and the names in honeill_ul_renamed().
+ * Shared across the HONeill plugins: each copy differs only in the prefix and the names in honeill_ul_renamed().
  */
 
 if (!defined('ABSPATH')) {

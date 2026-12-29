@@ -17,7 +17,7 @@ honeill_ul_uninstall(array('honeill_ul', 'honeill_update_log'), static function 
     global $wpdb;
 
     foreach (array('honeill_ul', 'honeill_update_log') as $prefix) {
-        foreach (array('version', 'db_version', 'versions', 'old_table', 'retention_days', 'max_rows', 'notify', 'notify_emails', 'notify_webhook', 'weekly', 'old_names_day') as $option) {
+        foreach (array('version', 'db_version', 'versions', 'old_table', 'retention_days', 'max_rows', 'notify', 'notify_emails', 'notify_webhook', 'weekly', 'weekly_since', 'old_names_day') as $option) {
             delete_option($prefix . '_' . $option);
         }
         foreach (array('prune', 'send_alert', 'weekly_summary') as $hook) {

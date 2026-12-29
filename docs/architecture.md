@@ -1,6 +1,6 @@
-# Honeill Update Log: architecture
+# HONeill Update Log: architecture
 
-- **Last updated:** 2026-12-25 (version 1.8.3)
+- **Last updated:** 2026-12-28 (version 1.8.4)
 - **Standard:** workspace `docs/wordpress-plugin-standard.md` (naming, layout and help: §8 and workspace ADR 0013)
 - **Public API:** [`README.md`](../README.md)
 
@@ -21,7 +21,7 @@
                                                    ▼
                                   {prefix}honeill_ul_entries  ──▶  honeill_ul_logged (action)
                                                    │                      │
-            Tools → Honeill Update Log, CSV, WP-CLI, dashboard widget     ▼
+            Tools → HONeill Update Log, CSV, WP-CLI, dashboard widget     ▼
                                                         Honeill_UL_Notifications: queued to cron,
                                                         email and webhook, retried per channel
 ```
@@ -61,7 +61,7 @@ tests/e2e/                  browser tests on a throwaway WordPress (Playwright)
 | Table | `{prefix}honeill_ul_entries` | The log: when, event, type, name, slug, versions, success, user ID and name. Pruned daily by age and row count. Made on activation or an admin page load, or by the first change on a site that has had neither (on a network) |
 | Table | `{prefix}honeill_ul_log` | Diagnostics (the shared logger), 30 days and 1,000 rows |
 | Option | `honeill_ul_db_version`, `_retention_days`, `_max_rows` | Schema version; how long and how many entries are kept |
-| Option | `honeill_ul_notify`, `_notify_emails`, `_notify_webhook`, `_weekly` | Alerts: off, failures or all; recipients; the webhook (a secret, never shown again or logged); weekly summary |
+| Option | `honeill_ul_notify`, `_notify_emails`, `_notify_webhook`, `_weekly`, `_weekly_since` | Alerts: off, failures or all; recipients; the webhook (a secret, never shown again or logged); weekly summary, and up to when the last one went |
 | Option | `honeill_ul_version`, `_old_table` | The version the one-time upgrade last ran for; set only where the database refused to rename the log's table |
 | Option | `honeill_ul_log_level`, `_log_db`, `_telemetry`, `_telemetry_counts`, `_telemetry_counts_list`, `_telemetry_counts_asked`, `_telemetry_forget`, `_install_id` | The shared logger and telemetry (`_counts_list` is which list of feature counts the site agreed to, `_counts_asked` the newest list it has answered about) |
 | Option | `honeill_ul_old_names_day` | The day (a date, nothing else) an action or filter under a name from before 1.7.0 last ran with something attached to it. Written only on a site that shares that feature count |
@@ -85,7 +85,7 @@ Every code name uses the `honeill_ul_` prefix (`Honeill_UL…` / `HONEILL_UL_` f
 4. makes sure the log level option and the day an old name was last used (`honeill_ul_old_names_day`) exist and are autoloaded;
 5. records the running version in `honeill_ul_version`.
 
-Every step checks before it acts, so two requests arriving together, or a second run, change nothing. The routine and `tests/upgrade.php` are shared by every Honeill plugin; only `honeill_ul_renamed()` and the plugin's own step differ.
+Every step checks before it acts, so two requests arriving together, or a second run, change nothing. The routine and `tests/upgrade.php` are shared by every HONeill plugin; only `honeill_ul_renamed()` and the plugin's own step differ.
 
 `includes/deprecated.php` keeps the old public names working: `Honeill_Update_Log` is a `class_alias` of `Honeill_UL`, and callbacks on the old action and filters are run through `do_action_deprecated()` / `apply_filters_deprecated()`.
 
@@ -104,7 +104,7 @@ Nothing is written for a count the site hasn't agreed to. `includes/deprecated.p
 
 ## Help
 
-**Tools → Honeill Update Log → Help** has six sections: Getting started, Settings explained, Troubleshooting, Privacy and your data, For developers and Get help. Code samples, hooks and WP-CLI are shown there and in `README.md`, not on the site-owner tabs.
+**Tools → HONeill Update Log → Help** has six sections: Getting started, Settings explained, Troubleshooting, Privacy and your data, For developers and Get help. Code samples, hooks and WP-CLI are shown there and in `README.md`, not on the site-owner tabs.
 
 The shared telemetry and logger files keep their few layout styles and one-line scripts inline, so they stay self-contained and identical across plugins. Everything else is in `assets/`.
 

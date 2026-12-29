@@ -1,6 +1,6 @@
 <?php
 /**
- * Alerts for Honeill Update Log: an email and/or webhook message when something changes, batched
+ * Alerts for HONeill Update Log: an email and/or webhook message when something changes, batched
  * so one bulk update sends one message, plus an optional weekly summary email.
  */
 
@@ -14,6 +14,7 @@ final class Honeill_UL_Notifications
     const OPT_EMAILS = 'honeill_ul_notify_emails';   // comma-separated
     const OPT_WEBHOOK = 'honeill_ul_notify_webhook';  // https URL (Slack, Discord or anything that accepts JSON)
     const OPT_WEEKLY = 'honeill_ul_weekly';          // '1' or ''
+    const OPT_WEEKLY_SINCE = 'honeill_ul_weekly_since'; // up to when (UTC) the last summary went
     const CRON_WEEKLY = 'honeill_ul_weekly_summary';
     const CRON_SEND = 'honeill_ul_send_alert';
     const RETRY_DELAYS = array(5 * MINUTE_IN_SECONDS, 30 * MINUTE_IN_SECONDS, 2 * HOUR_IN_SECONDS);
@@ -69,7 +70,7 @@ final class Honeill_UL_Notifications
     public static function clean_webhook(string $url): string
     {
         $url = esc_url_raw(trim($url), array('https'));
-        return wp_http_validate_url($url) ? $url : '';
+        return stripos($url, 'https://') === 0 && wp_http_validate_url($url) ? $url : '';
     }
 
     public static function webhook(): string
@@ -213,7 +214,7 @@ final class Honeill_UL_Notifications
         $to = in_array('email', $channels, true) ? self::recipients() : array();
         if ($to) {
             /* translators: %s: subject line. */
-            $ok = wp_mail($to, sprintf(__('[Honeill Update Log] %s', 'honeill-update-log'), $subject), $body);
+            $ok = wp_mail($to, sprintf(__('[HONeill Update Log] %s', 'honeill-update-log'), $subject), $body);
             if ($ok) {
                 $sent++;
                 Honeill_UL_Logger::info('email_sent', __('Alert email sent.', 'honeill-update-log'), array('recipients' => count($to), 'lines' => count($lines)));
@@ -276,18 +277,23 @@ final class Honeill_UL_Notifications
         return $now->modify('-8 hours')->modify('next monday 08:00')->getTimestamp();
     }
 
-    /** The weekly summary email: everything from the last 7 days, or nothing if nothing changed. */
+    /**
+     * The weekly summary email, or nothing if nothing changed. It starts where the last one stopped (the first one, seven
+     * days ago): one that goes out late, because nobody visited the site, leaves nothing out, and the next repeats nothing.
+     */
     public static function send_weekly(): void
     {
         if (get_option(self::OPT_WEEKLY) !== '1') {
             return;
         }
         self::sync_schedule(); // book next week's before sending this one
+        $now = gmdate('Y-m-d H:i:s');
         $filters = Honeill_UL::clean_filters(array());
-        $filters['since'] = gmdate('Y-m-d H:i:s', time() - WEEK_IN_SECONDS);
+        $filters['since'] = (string) get_option(self::OPT_WEEKLY_SINCE, '') ?: gmdate('Y-m-d H:i:s', time() - WEEK_IN_SECONDS);
         $result = Honeill_UL::query($filters, 100);
         if (empty($result['rows'])) {
-            Honeill_UL_Logger::info('weekly_skipped', __('No changes in the last week, so no summary was sent.', 'honeill-update-log'));
+            update_option(self::OPT_WEEKLY_SINCE, $now, false);
+            Honeill_UL_Logger::info('weekly_skipped', __('Nothing has changed since the last weekly summary, so none was sent.', 'honeill-update-log'));
             return;
         }
         $lines = array();
@@ -305,8 +311,9 @@ final class Honeill_UL_Notifications
         /* translators: 1: number of changes, 2: site name. */
         $subject = sprintf(_n('%1$d change on %2$s this week', '%1$d changes on %2$s this week', (int) $result['total'], 'honeill-update-log'), (int) $result['total'], self::site_name());
         /* translators: %s: subject line. */
-        $ok = wp_mail($to, sprintf(__('[Honeill Update Log] %s', 'honeill-update-log'), $subject), $subject . "\n\n" . implode("\n", $lines) . "\n\n" . admin_url('tools.php?page=' . Honeill_UL::PAGE));
+        $ok = wp_mail($to, sprintf(__('[HONeill Update Log] %s', 'honeill-update-log'), $subject), $subject . "\n\n" . implode("\n", $lines) . "\n\n" . admin_url('tools.php?page=' . Honeill_UL::PAGE));
         if ($ok) {
+            update_option(self::OPT_WEEKLY_SINCE, $now, false);
             Honeill_UL_Logger::info('weekly_sent', __('Weekly summary sent.', 'honeill-update-log'), array('entries' => (int) $result['total']));
         } else {
             Honeill_UL_Logger::error('weekly_failed', __('The weekly summary email couldn\'t be sent. Check that other site emails arrive.', 'honeill-update-log'));

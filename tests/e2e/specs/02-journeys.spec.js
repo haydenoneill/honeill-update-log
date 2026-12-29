@@ -1,9 +1,9 @@
-// What a site owner does with Honeill Update Log, from its readme: change how long entries are kept, see what the
+// What a site owner does with HONeill Update Log, from its readme: change how long entries are kept, see what the
 // plugin itself has been doing, export the log, and save a webhook address. This file is this plugin's own; the
 // other specs are shared. It runs before them, so the screens they check have entries on them.
 const fs = require( 'node:fs' );
 const path = require( 'node:path' );
-const { test, expect, dir, wp, signIn } = require( '../support/site' );
+const { test, expect, dir, url, wp, signIn } = require( '../support/site' );
 
 const screen = '/wp-admin/tools.php?page=honeill-update-log';
 
@@ -106,6 +106,8 @@ test( 'a saved webhook address is never shown again, an address on a private net
 	await expect( page.locator( '.notice-success' ) ).toContainText( 'Settings saved.' );
 	expect( wp( 'option', 'get', 'honeill_ul_notify_webhook' ) ).toBe( webhook );
 
+	expect( wp( 'eval', "echo Honeill_UL_Notifications::clean_webhook('//192.0.2.1/hook');" ), 'an address without https:' ).toBe( '' );
+
 	// A webhook is fetched by the server, so one that points inside the site's own network must not be kept.
 	await page.fill( '#honeill-ul-webhook', 'https://192.168.0.10/hook' );
 	await page.click( '#honeill-ul-settings-save' );
@@ -124,4 +126,25 @@ test( 'a saved webhook address is never shown again, an address on a private net
 	await expect( page.locator( '.notice-success' ) ).toContainText( 'Settings saved.' );
 	expect( wp( 'option', 'get', 'honeill_ul_notify_webhook' ) ).toBe( '' );
 	await expect( page.locator( 'input[name="webhook_remove"]' ) ).toHaveCount( 0 );
+
+	// The message has left the address, so a refresh doesn't say it again.
+	await page.reload();
+	await expect( page.locator( '#honeill-ul-webhook' ) ).toBeVisible();
+	await expect( page.locator( '.notice-success' ) ).toHaveCount( 0 );
+} );
+
+test( 'without the page\'s script, clearing the log asks on a page of its own', async ( { browser } ) => {
+	const page = await browser.newPage( { baseURL: url, javaScriptEnabled: false } );
+	await signIn( page, 'administrator' );
+	activate( 'e2e-asked', 'Plugin Name: E2E Asked\nVersion: 1.0' );
+	for ( const answer of [ 'Cancel', 'Yes, go ahead' ] ) {
+		await page.goto( screen );
+		await expect( page.locator( '.honeill-ul-table' ) ).toContainText( 'E2E Asked' );
+		await page.click( '#honeill-ul-clear' );
+		await expect( page.locator( 'body' ) ).toContainText( 'Clear the whole log? This cannot be undone.' );
+		await page.getByText( answer, { exact: true } ).click();
+	}
+	await expect( page.locator( '.notice-success' ) ).toContainText( 'Log cleared.' );
+	await expect( page.locator( '.honeill-ul-table tbody tr' ) ).toHaveCount( 1 );
+	await page.close();
 } );

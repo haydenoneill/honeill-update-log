@@ -68,6 +68,7 @@ final class Honeill_UL
         add_action('admin_menu', array(__CLASS__, 'menu'));
         add_action('network_admin_menu', array(__CLASS__, 'network_menu'));
         add_action('admin_enqueue_scripts', array(__CLASS__, 'enqueue'));
+        add_filter('removable_query_args', array(__CLASS__, 'forget_notice'));
         add_action('wp_dashboard_setup', array(__CLASS__, 'dashboard_widget'));
         add_action('admin_post_honeill_ul_export', array(__CLASS__, 'export'));
         add_action('admin_post_honeill_ul_clear', array(__CLASS__, 'clear'));
