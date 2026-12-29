@@ -1,6 +1,6 @@
 <?php
 /**
- * Tools → Honeill Update Log: the menu, the log table and its filters, and the Settings, Alerts and
+ * Tools → HONeill Update Log: the menu, the log table and its filters, and the Settings, Alerts and
  * Diagnostics tabs with their forms; plus the dashboard widget.
  */
 
@@ -13,8 +13,8 @@ trait Honeill_UL_Admin
     public static function menu(): void
     {
         add_management_page(
-            __('Honeill Update Log', 'honeill-update-log'),
-            __('Honeill Update Log', 'honeill-update-log'),
+            __('HONeill Update Log', 'honeill-update-log'),
+            __('HONeill Update Log', 'honeill-update-log'),
             'manage_options',
             self::PAGE,
             array(__CLASS__, 'render')
@@ -29,8 +29,8 @@ trait Honeill_UL_Admin
     {
         add_submenu_page(
             'settings.php',
-            __('Honeill Update Log', 'honeill-update-log'),
-            __('Honeill Update Log', 'honeill-update-log'),
+            __('HONeill Update Log', 'honeill-update-log'),
+            __('HONeill Update Log', 'honeill-update-log'),
             'manage_network_options',
             self::PAGE,
             array(__CLASS__, 'render')
@@ -72,6 +72,12 @@ trait Honeill_UL_Admin
             return;
         }
         wp_enqueue_script('honeill-ul-admin', plugins_url('assets/admin.js', HONEILL_UL_FILE), array(), self::VERSION, true);
+    }
+
+    /** A message is said once: WordPress takes these out of the address once the page is open, so a refresh doesn't repeat it. @param mixed $names An array, unless another plugin's filter forgot to return it. */
+    public static function forget_notice($names): array
+    {
+        return array_merge((array) $names, array('honeill_ul_notice'));
     }
 
     /**
@@ -127,7 +133,7 @@ trait Honeill_UL_Admin
         $result = self::query($filters, self::PER_PAGE, ($paged - 1) * self::PER_PAGE);
 
         echo '<div class="wrap honeill-ul-page">';
-        echo '<h1>' . esc_html__('Honeill Update Log', 'honeill-update-log') . '</h1>';
+        echo '<h1>' . esc_html__('HONeill Update Log', 'honeill-update-log') . '</h1>';
 
         // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- read-only tab switch, checked against the known tabs
         $tab = isset($_GET['tab']) ? sanitize_key(wp_unslash($_GET['tab'])) : 'log';
@@ -140,7 +146,7 @@ trait Honeill_UL_Admin
         if (!isset($tabs[$tab])) {
             $tab = 'log';
         }
-        echo '<nav class="nav-tab-wrapper" aria-label="' . esc_attr__('Honeill Update Log sections', 'honeill-update-log') . '">';
+        echo '<nav class="nav-tab-wrapper" aria-label="' . esc_attr__('HONeill Update Log sections', 'honeill-update-log') . '">';
         foreach ($tabs as $slug => $label) {
             $current = $tab === $slug;
             echo '<a href="' . esc_url(self::page_url($slug === 'log' ? array() : array('tab' => $slug))) . '" class="nav-tab' . ($current ? ' nav-tab-active' : '') . '"' . ($current ? ' aria-current="page"' : '') . '>' . esc_html($label) . '</a>';
@@ -169,6 +175,9 @@ trait Honeill_UL_Admin
             honeill_ul_help_tab();
             echo '</div>';
             return;
+        }
+        if (is_network_admin()) {
+            echo '<p>' . esc_html__('This is the main site\'s log and its settings. What is installed, updated or deleted for the whole network is recorded there. Every other site has a log and settings of its own, under its Tools menu.', 'honeill-update-log') . '</p>';
         }
         if ($tab === 'settings') {
             self::render_settings();
@@ -215,7 +224,7 @@ trait Honeill_UL_Admin
         echo '</form>';
 
         if (self::can_clear()) {
-            echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" data-confirm="' . esc_attr__('Clear the whole log? This cannot be undone.', 'honeill-update-log') . '">';
+            echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" data-confirm="' . esc_attr(self::clear_question()) . '">';
             self::nonce_field('honeill_ul_clear');
             echo '<input type="hidden" name="action" value="honeill_ul_clear">';
             echo '<input type="hidden" name="network" value="' . (is_network_admin() ? '1' : '0') . '">';
@@ -374,7 +383,8 @@ trait Honeill_UL_Admin
         $rows = isset($_POST['max_rows']) ? absint($_POST['max_rows']) : self::MAX_ROWS;
         $mode = isset($_POST['notify']) ? sanitize_key(wp_unslash($_POST['notify'])) : 'off';
         $emails = isset($_POST['emails']) ? sanitize_text_field(wp_unslash($_POST['emails'])) : '';
-        $raw = isset($_POST['webhook']) ? trim(esc_url_raw(wp_unslash($_POST['webhook']))) : '';
+        // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- clean_webhook() does, and what it refuses is said, not dropped
+        $raw = isset($_POST['webhook']) ? trim((string) wp_unslash($_POST['webhook'])) : '';
         $remove = !empty($_POST['webhook_remove']);
         // Blank keeps the saved webhook (it is never shown, so the field is always blank); "Remove" clears it.
         $webhook = $remove ? '' : ($raw === '' ? (string) get_option($n::OPT_WEBHOOK, '') : $n::clean_webhook($raw));
@@ -395,6 +405,9 @@ trait Honeill_UL_Admin
             update_option($n::OPT_WEBHOOK, $webhook, false); // a refused new address keeps the old one
         }
         update_option($n::OPT_WEEKLY, $weekly, false);
+        if ($weekly === '') {
+            delete_option($n::OPT_WEEKLY_SINCE); // switched on again, the first summary is of a week, not of all the time since
+        }
         $n::sync_schedule();
 
         $notice = $raw !== '' && $webhook === '' ? 'webhook_bad' : ($refused ? 'emails_bad' : 'saved');
@@ -405,7 +418,7 @@ trait Honeill_UL_Admin
                 $user = wp_get_current_user();
                 /* translators: %s: name of the person who sent the test. */
                 $test_line = sprintf(__('This is a test, sent by %s. Alerts are working.', 'honeill-update-log'), $user->display_name);
-                $result = $n::send(__('Test alert from Honeill Update Log', 'honeill-update-log'), array($test_line));
+                $result = $n::send(__('Test alert from HONeill Update Log', 'honeill-update-log'), array($test_line));
                 $notice = $result['failed'] === 0 ? 'test_sent' : ($result['sent'] > 0 ? 'test_partial' : 'test_failed');
             }
         }
@@ -419,7 +432,7 @@ trait Honeill_UL_Admin
     {
         Honeill_UL_Logger::screen(array(
             'action' => 'honeill_ul_diagnostics',
-            'about' => __('What Honeill Update Log itself has been doing: problems writing to the log, alerts sent or refused, and clean-ups. The changes to your site are on the Log tab.', 'honeill-update-log'),
+            'about' => __('What HONeill Update Log itself has been doing: problems writing to the log, alerts sent or refused, and clean-ups. The changes to your site are on the Log tab.', 'honeill-update-log'),
             'never' => __('Webhook addresses are never recorded.', 'honeill-update-log'),
             'help' => honeill_ul_help_url('troubleshooting'),
             'manage' => self::can_change_settings(),

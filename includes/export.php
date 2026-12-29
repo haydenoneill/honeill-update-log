@@ -65,12 +65,18 @@ trait Honeill_UL_Export
         return $value;
     }
 
+    private static function clear_question(): string
+    {
+        return __('Clear the whole log? This cannot be undone.', 'honeill-update-log');
+    }
+
     public static function clear(): void
     {
         if (!self::can_clear()) {
             wp_die(esc_html__('You do not have permission to clear the log.', 'honeill-update-log'), '', array('response' => 403));
         }
         check_admin_referer('honeill_ul_clear');
+        Honeill_UL_Logger::ask_first(self::clear_question());
 
         global $wpdb;
         $table = self::table();

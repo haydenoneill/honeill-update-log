@@ -1,10 +1,10 @@
-=== Honeill Update Log ===
+=== HONeill Update Log ===
 Contributors: honeill
 Tags: audit log, activity log, plugins, themes, update history
 Requires at least: 5.8
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 1.8.3
+Stable tag: 1.8.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -12,7 +12,7 @@ A focused audit log of plugin and theme installs, updates, activations and delet
 
 == Description ==
 
-Honeill Update Log keeps a tidy record of everything that happens to the plugins and themes on your site, and of WordPress updates, so you always know what changed and when — invaluable when a site breaks right after an update, or when several people manage the same install.
+HONeill Update Log keeps a tidy record of everything that happens to the plugins and themes on your site, and of WordPress updates, so you always know what changed and when — invaluable when a site breaks right after an update, or when several people manage the same install.
 
 For every event it records:
 
@@ -23,7 +23,7 @@ For every event it records:
 * whether it succeeded,
 * and who did it (or "Auto-update / system" for unattended updates).
 
-View the log under **Tools → Honeill Update Log**. Filter it by event, type, person and date range, search it, page through it, and export what you're looking at to CSV. A "Recent plugin and theme changes" widget on the Dashboard shows the latest five. On multisite, the network admin has its own view under **Settings → Honeill Update Log**. Old entries are pruned automatically, after a period you choose.
+View the log under **Tools → HONeill Update Log**. Filter it by event, type, person and date range, search it, page through it, and export what you're looking at to CSV. A "Recent plugin and theme changes" widget on the Dashboard shows the latest five. On multisite, the network admin has its own view under **Settings → HONeill Update Log**. Old entries are pruned automatically, after a period you choose.
 
 **Alerts:** get an email, or a message in Slack, Discord or any webhook, when something changes or only when an update fails. Changes made together, like a bulk update, arrive as one message. Alerts are sent in the background, so updating never waits for your mail server or Slack, and if a message can't be delivered it's tried again over the next couple of hours. You can also get a weekly summary email every Monday at 8am in your site's time zone. Set it up on the Settings tab, and use "Save and send a test" to check it works. Once saved, only the webhook's host name and last four characters are shown, so it can't be copied from the page.
 
@@ -52,7 +52,7 @@ You can choose how long entries are kept (30 days to 10 years).
 == How to use it ==
 
 1. Activate the plugin. There is nothing to set up: logging starts straight away.
-2. Go to **Tools → Honeill Update Log** to see what has changed, newest first. Use the filters to narrow it down, and **Export CSV** to keep a copy.
+2. Go to **Tools → HONeill Update Log** to see what has changed, newest first. Use the filters to narrow it down, and **Export CSV** to keep a copy.
 3. To be told when an update fails, open the **Settings** tab, choose **Failed updates and installs only** under Alerts, and click **Save and send a test**.
 
 Every setting is explained on the plugin's **Help** tab, along with fixes for the common problems.
@@ -69,8 +69,8 @@ Names from before version 1.7.0 (`honeill_update_log_…` and the `Honeill_Updat
 
 Optional usage statistics:
 
-* **Service:** Honeill plugin usage statistics (`https://plugin-telemetry.haydenoneill.co.uk/api/v1/report` and `/api/v1/forget`), run by the plugin's author, Hayden O'Neill.
-* **Only if you opt in.** Honeill Update Log sends nothing until an administrator clicks "Allow" on the one-time notice (or turns it on in the plugin settings). It is off by default and can be turned off at any time.
+* **Service:** HONeill plugin usage statistics (`https://plugin-telemetry.haydenoneill.co.uk/api/v1/report` and `/api/v1/forget`), run by the plugin's author, Hayden O'Neill.
+* **Only if you opt in.** HONeill Update Log sends nothing until an administrator clicks "Allow" on the one-time notice (or turns it on in the plugin settings). It is off by default and can be turned off at any time.
 * **When it connects:** shortly after you opt in, again about an hour later, then once a week, and when you change what you share. When you opt out, it asks for what it sent about your site to be erased, and keeps asking for up to a day if the request fails; when you delete the plugin, it asks once. Anything not erased that way is deleted automatically after 12 months without a report.
 * **What is sent:** the plugin name and version, a random ID created for your site, WordPress/PHP/database versions, site language, whether it is a multisite, whether it is a test site (a staging or local copy), the number of published posts and media items, the web server type (for example Apache or nginx, without its version) and the PHP memory limit. Your site's address is not sent, and neither is any content, password or information about your users or visitors. Like every request, it comes from your server's IP address, which is not stored with the report; the company that hosts the service may keep it in its request logs.
 * **Feature counts, only with a separate yes (asked as its own question after you allow usage statistics):** how many changes and failed changes were logged in the past week, which alerts are switched on, whether a webhook and the weekly summary are set up, and how many days entries are kept. Never what changed, who changed it or the webhook address. From 1.8.0 there is one more: whether anything on the site still uses the names this plugin's action and filters had before 1.7.0 (yes or no, never which or how often), so the old names are only retired once nobody relies on them. Sites that agreed to usage statistics before feature counts existed are asked again, and send none unless they agree. Whenever a count is added, sites that already share feature counts are asked again with the new one named, and send it only if they agree.
@@ -79,8 +79,8 @@ Optional usage statistics:
 
 == Installation ==
 
-1. In your WordPress dashboard, go to **Plugins → Add New**, search for "Honeill Update Log", then click **Install Now** and **Activate**. Logging starts immediately.
-2. View the log under **Tools → Honeill Update Log**.
+1. In your WordPress dashboard, go to **Plugins → Add New**, search for "HONeill Update Log", then click **Install Now** and **Activate**. Logging starts immediately.
+2. View the log under **Tools → HONeill Update Log**.
 
 == Frequently Asked Questions ==
 
@@ -94,7 +94,7 @@ Every plugin and theme install, update, activation, deactivation and deletion, a
 
 = Where do I find the log? =
 
-Tools → Honeill Update Log (Network Admin → Settings on multisite). You can filter it, export it as CSV, and get an email or webhook alert when something changes or fails.
+Tools → HONeill Update Log (Network Admin → Settings on multisite). You can filter it, export it as CSV, and get an email or webhook alert when something changes or fails.
 
 = Does it slow my site down? =
 
@@ -118,7 +118,7 @@ In its own table in your site's database. Deleting the plugin removes the table,
 
 = Where do I find help? =
 
-On the Help tab under Tools → Honeill Update Log: getting started, every setting explained, and fixes for common problems. If you're still stuck, ask on the plugin's support forum on WordPress.org.
+On the Help tab under Tools → HONeill Update Log: getting started, every setting explained, and fixes for common problems. If you're still stuck, ask on the plugin's support forum on WordPress.org.
 
 == Screenshots ==
 
@@ -130,6 +130,16 @@ On the Help tab under Tools → Honeill Update Log: getting started, every setti
 
 == Changelog ==
 
+= 1.8.4 =
+* Fixed: a weekly summary switched on before 08:00 on a Monday was first booked for the week after. Thanks to trailwww-cell.
+* Fixed: a weekly summary that went out late, because nobody had visited the site for a while, left out whatever was more than seven days old. Each one now starts where the last one stopped.
+* Fixed: pressed before the page had finished loading, or with JavaScript off, "Clear log" and "Clear diagnostics" went ahead without asking. The question now comes whatever happens.
+* Fixed: a webhook address the plugin can't use, such as one without https://, was left out without a word. The page now says so, and the address that was saved before stays.
+* Fixed: refreshing the page after saving or clearing something no longer repeats its message.
+* Fixed: beside another plugin that makes a certain mistake with WordPress's lists, every page of the admin stopped with a critical error in this one.
+* On a multisite network, the screens in the network admin now say that they are about the main site's log.
+* The plugin's name is now written HONeill. Nothing else about it changes: its address, settings and code names stay as they were.
+
 = 1.8.3 =
 * Fixed: updating from version 1.6.0 or earlier stopped the whole site with a critical error if an administrator had ever closed the usage statistics question with the X. The update now goes through, and a site it stopped works again as soon as this version is in place.
 * Fixed: on a multisite network, a change made on a site whose dashboard had never been opened (by a script or another plugin, for example) was not recorded, because that site had no log table yet. The table is now made when the first change needs it. Single sites were never affected.
@@ -139,7 +149,7 @@ On the Help tab under Tools → Honeill Update Log: getting started, every setti
 * `wp honeill-update-log list` says so when a filter's value isn't one, instead of listing everything.
 * Usage statistics (only if you allowed them) hold less: your site's address, the theme's name and the numbers of users and pages are no longer sent, and those already stored have been deleted. Instead of the address they say whether it is a test site. The question names the plugin's author, and opening "What is sent and why" no longer tells that page which site you came from.
 * The readme, the Help tab and the suggested privacy text say that the weekly summary also sends names by email, and what is still shown of a saved webhook address.
-* The Diagnostics tab is now the same in every Honeill plugin: entries can be filtered by level, and "Copy for support" is there before anything has been recorded.
+* The Diagnostics tab is now the same in every HONeill plugin: entries can be filtered by level, and "Copy for support" is there before anything has been recorded.
 * After you turn usage statistics on or off, the page says at the top what holds now, and screen readers hear it.
 
 = 1.8.2 =
@@ -153,7 +163,7 @@ On the Help tab under Tools → Honeill Update Log: getting started, every setti
 * The plugin's page on WordPress.org now has screenshots.
 
 = 1.7.0 =
-* Faster: email and webhook alerts are sent in the background, so installing or updating no longer waits for your mail server or Slack. Deactivating or deleting Honeill Update Log itself still alerts straight away.
+* Faster: email and webhook alerts are sent in the background, so installing or updating no longer waits for your mail server or Slack. Deactivating or deleting HONeill Update Log itself still alerts straight away.
 * More reliable: an alert that can't be delivered is tried again after 5 minutes, 30 minutes and 2 hours, and only on the channel that failed, so nobody gets the same email twice. Each try is recorded on the Diagnostics tab. Switching alerts off also cancels any still waiting.
 * Site Health now warns if alerts are stuck because WordPress's scheduled tasks aren't running.
 * Fixed: the weekly summary stays at 8am site time after the clocks change, and covers exactly the past seven days. The Settings tab shows when the next one goes.
@@ -172,12 +182,12 @@ On the Help tab under Tools → Honeill Update Log: getting started, every setti
 * Fixed: the weekly summary goes out on Monday at 8am in the site's own time zone, and covers the right days.
 * Fixed: exporting a very large log no longer risks running out of memory.
 * Fixed: searches containing "&" or "#" keep working on the second page of results.
-* Names: Site Health, Diagnostics and alert emails use the full "Honeill Update Log" name.
-* Usage statistics (opt-in only): the question now says plainly that your site address is sent, feature counts are asked as a question of their own, only the web server's name is sent (not its version), the PHP memory limit is reported correctly, a request to erase your data is retried until the server confirms it, and only one Honeill question shows per screen.
+* Names: Site Health, Diagnostics and alert emails use the full "HONeill Update Log" name.
+* Usage statistics (opt-in only): the question now says plainly that your site address is sent, feature counts are asked as a question of their own, only the web server's name is sent (not its version), the PHP memory limit is reported correctly, a request to erase your data is retried until the server confirms it, and only one HONeill question shows per screen.
 
 = 1.5.1 =
 * Clearer FAQs, written for site owners.
-* The screen's title is now "Honeill Update Log", matching its menu item and the other Honeill plugins.
+* The screen's title is now "HONeill Update Log", matching its menu item and the other HONeill plugins.
 
 = 1.5.0 =
 * New: optional feature counts in usage statistics, with their own separate yes. Sites that already share usage statistics are asked once whether to add them; nothing extra is sent unless they agree. See "External services" for exactly what is counted.
@@ -185,7 +195,7 @@ On the Help tab under Tools → Honeill Update Log: getting started, every setti
 
 = 1.4.2 =
 * Improved: tidier settings screens — code examples scroll instead of being cut off, buttons and fields line up, consistent spacing.
-* Improved: "No thanks" to usage statistics in any Honeill plugin now stops all of them asking.
+* Improved: "No thanks" to usage statistics in any HONeill plugin now stops all of them asking.
 
 = 1.4.1 =
 * New: a Settings link on the Plugins screen, including the network admin.
@@ -209,14 +219,14 @@ On the Help tab under Tools → Honeill Update Log: getting started, every setti
 * Accessibility: the event filter no longer reloads the page as soon as it changes (it has a Filter button), table headers are marked up for screen readers, and pages are labelled.
 * Changed: the usage statistics question only appears on the plugin's own page, and can be dismissed.
 * Changed: requires WordPress 5.8 or later (for theme deletion logging).
-* Fixed: the readme pointed to "Tools → Update Log"; the menu item is "Tools → Honeill Update Log".
+* Fixed: the readme pointed to "Tools → Update Log"; the menu item is "Tools → HONeill Update Log".
 
 = 1.2.1 =
 * Tested with WordPress 7.2.
 * Changed: usage statistics now go to plugin-telemetry.haydenoneill.co.uk (same service and privacy policy, new address).
 
 = 1.2.0 =
-* New: optional, opt-in usage statistics (off by default). A one-time notice asks administrators whether to share basic, non-personal site information weekly; it can be changed under Tools → Honeill Update Log. Opting out or deleting the plugin erases this site's data. See "External services".
+* New: optional, opt-in usage statistics (off by default). A one-time notice asks administrators whether to share basic, non-personal site information weekly; it can be changed under Tools → HONeill Update Log. Opting out or deleting the plugin erases this site's data. See "External services".
 
 = 1.1.1 =
 * Fixed: plugin installs were not being logged. Uploading a ZIP that replaces an installed plugin is now logged as an update, with the version it came from.
@@ -230,12 +240,15 @@ On the Help tab under Tools → Honeill Update Log: getting started, every setti
 = 1.1.0 =
 * Hardened "Clear log": administrators only (super admins on multisite), the clear is itself logged so it can't be done silently, and it can be disabled via the honeill_update_log_can_clear filter.
 * Added a "Log cleared" event type, shown in the log and the events filter.
-* Branded the admin menu label (Tools → Honeill Update Log), tidied the plugin description, and resolved Plugin Check warnings on the plugin's own custom-table queries.
+* Branded the admin menu label (Tools → HONeill Update Log), tidied the plugin description, and resolved Plugin Check warnings on the plugin's own custom-table queries.
 
 = 1.0.0 =
 * Initial release: logs plugin install, update (from/to version), activate, deactivate and delete, with user, timestamp and success. Tools screen with filtering, pagination, CSV export and daily auto-prune.
 
 == Upgrade Notice ==
+
+= 1.8.4 =
+The weekly summary now starts in the right week, and clearing the log always asks first. Nothing needs doing.
 
 = 1.8.3 =
 On a multisite network, changes are now recorded on sites whose dashboard has never been opened. Nothing needs doing.
@@ -259,7 +272,7 @@ Clearer help text and consistent naming. No changes to how the plugin works.
 Adds optional feature counts to usage statistics, with their own separate consent.
 
 = 1.4.2 =
-Tidier settings screen; one "No thanks" now covers every Honeill plugin.
+Tidier settings screen; one "No thanks" now covers every HONeill plugin.
 
 = 1.4.1 =
 Adds a Settings link on the Plugins screen.

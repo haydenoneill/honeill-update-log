@@ -3,7 +3,7 @@
  * The Help tab: getting started, each setting in plain English, troubleshooting, privacy, everything for
  * developers, and where to get help. The other screens stay for site owners; code samples live here.
  *
- * Shared across the Honeill plugins: everything above honeill_ul_help_sections() is the same in each copy
+ * Shared across the HONeill plugins: everything above honeill_ul_help_sections() is the same in each copy
  * apart from the prefix and text domain; honeill_ul_help_sections() is this plugin's own content.
  */
 
@@ -56,13 +56,13 @@ function honeill_ul_help_code($code) {
     return '<pre><code>' . esc_html($code) . '</code></pre>';
 }
 
-/** The usage statistics paragraph of "Privacy and your data": the same promise in every Honeill plugin. */
+/** The usage statistics paragraph of "Privacy and your data": the same promise in every HONeill plugin. */
 function honeill_ul_help_statistics() {
     return '<p>' . esc_html__('Usage statistics are off unless an administrator turns them on. When they are on, the plugin sends its author, Hayden O\'Neill, a short technical report once a week: a random ID for the site, the plugin, WordPress, PHP and database versions, language, web server type, memory limit, whether it is a multisite network or a test site, and how many posts and media items it has. Your site\'s address, its content and anything about an individual visitor are not sent. Where the plugin can also send feature counts (a few figures about how it is used), that is a separate question, and they are only sent with their own yes. Turning statistics off, or deleting the plugin, asks for what was sent to be erased.', 'honeill-update-log')
         . ' <a href="' . esc_url(Honeill_UL_Telemetry::PRIVACY_URL) . '" rel="noreferrer">' . esc_html__('What is sent and why', 'honeill-update-log') . '</a></p>';
 }
 
-/** The "Get help" section, the same in every Honeill plugin. */
+/** The "Get help" section, the same in every HONeill plugin. */
 function honeill_ul_help_support($diagnostics_url) {
     return '<p>' . esc_html__('If something isn\'t working and Troubleshooting above doesn\'t cover it:', 'honeill-update-log') . '</p><ol>'
         . '<li>' . sprintf(

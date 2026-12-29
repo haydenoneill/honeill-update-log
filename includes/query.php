@@ -62,7 +62,7 @@ trait Honeill_UL_Query
      * The WHERE clause and its values for a set of clean filters. Dates are the site's local
      * dates, converted to the UTC the log is stored in.
      *
-     * @param array{event:string,type:string,user:int,from:string,to:string,search:string} $filters
+     * @param array{event:string,type:string,user:int,from:string,to:string,search:string,since?:string} $filters
      * @return array{0:string,1:array<int,string|int>}
      */
     public static function build_where(array $filters, string $like_search = ''): array
@@ -104,7 +104,7 @@ trait Honeill_UL_Query
     }
 
     /**
-     * @param array{event:string,type:string,user:int,from:string,to:string,search:string} $filters
+     * @param array{event:string,type:string,user:int,from:string,to:string,search:string,since?:string} $filters
      * @return array{total:int,rows:array<int,object>}
      */
     public static function query(array $filters, int $limit, int $offset = 0): array
