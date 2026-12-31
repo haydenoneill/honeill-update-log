@@ -4,7 +4,7 @@ Tags: audit log, activity log, plugins, themes, update history
 Requires at least: 5.8
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 1.8.4
+Stable tag: 1.8.5
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -130,6 +130,12 @@ On the Help tab under Tools → HONeill Update Log: getting started, every setti
 
 == Changelog ==
 
+= 1.8.5 =
+* Fixed: if the site's database refused to create the table for the Diagnostics tab, the plugin took it for made and never tried again. It now tries again after an hour, and the Diagnostics tab says so meanwhile.
+* Fixed: on a Windows server, a database table prefix with capital letters made the plugin report that the log's table couldn't be created, although it was there and in use.
+* Fixed: where the database had refused the log's table, the log only said that nothing had been logged yet. It now says what is wrong and whom to ask.
+* Fixed: on such a site in debug mode, activating any plugin warned of "unexpected output".
+
 = 1.8.4 =
 * Fixed: a weekly summary switched on before 08:00 on a Monday was first booked for the week after. Thanks to trailwww-cell.
 * Fixed: a weekly summary that went out late, because nobody had visited the site for a while, left out whatever was more than seven days old. Each one now starts where the last one stopped.
@@ -246,6 +252,9 @@ On the Help tab under Tools → HONeill Update Log: getting started, every setti
 * Initial release: logs plugin install, update (from/to version), activate, deactivate and delete, with user, timestamp and success. Tools screen with filtering, pagination, CSV export and daily auto-prune.
 
 == Upgrade Notice ==
+
+= 1.8.5 =
+For sites whose database refused the plugin a table, or that run on a Windows server with capital letters in the table prefix. Nothing changes for others.
 
 = 1.8.4 =
 The weekly summary now starts in the right week, and clearing the log always asks first. Nothing needs doing.

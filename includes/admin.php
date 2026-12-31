@@ -103,13 +103,21 @@ trait Honeill_UL_Admin
         return self::clean_filters(wp_unslash($_GET));
     }
 
+    /** What is said where there are no entries, unless the database refused the table: admin_init() has just asked for it. */
+    private static function none(string $said): string
+    {
+        return get_option(self::OPT_DB_VERSION) === self::DB_VERSION ? $said : __('The log table couldn\'t be created, so changes aren\'t being recorded. Your database user may not be allowed to add tables; ask your host.', 'honeill-update-log');
+    }
+
     /** @return array<int,string> user ID => name recorded for them */
     private static function logged_users(): array
     {
         global $wpdb;
         $table = self::table();
+        $shown = $wpdb->hide_errors(); // as in query()
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- own table; no user input
         $rows = $wpdb->get_results("SELECT user_id, MAX(user_name) AS user_name FROM {$table} WHERE user_id > 0 GROUP BY user_id ORDER BY user_name ASC LIMIT 200");
+        $wpdb->show_errors($shown);
         $users = array();
         foreach ((array) $rows as $row) {
             $users[(int) $row->user_id] = (string) $row->user_name;
@@ -251,7 +259,7 @@ trait Honeill_UL_Admin
         echo '</tr></thead><tbody>';
 
         if (empty($result['rows'])) {
-            echo '<tr><td colspan="6">' . esc_html($active ? __('No entries match these filters.', 'honeill-update-log') : __('No events logged yet.', 'honeill-update-log')) . '</td></tr>';
+            echo '<tr><td colspan="6">' . esc_html(self::none($active ? __('No entries match these filters.', 'honeill-update-log') : __('No events logged yet.', 'honeill-update-log'))) . '</td></tr>';
         } else {
             $fmt = get_option('date_format') . ' ' . get_option('time_format');
             foreach ($result['rows'] as $row) {
@@ -463,7 +471,7 @@ trait Honeill_UL_Admin
     {
         $result = self::query(self::clean_filters(array()), 5);
         if (empty($result['rows'])) {
-            echo '<p>' . esc_html__('No changes logged yet.', 'honeill-update-log') . '</p>';
+            echo '<p>' . esc_html(self::none(__('No changes logged yet.', 'honeill-update-log'))) . '</p>';
         } else {
             $events = self::events();
             echo '<ul>';

@@ -337,6 +337,7 @@ trait Honeill_UL_Capture
             'user_name' => self::fit((string) $user_name, 191),
         );
         $formats = array('%s', '%s', '%s', '%s', '%s', '%s', '%s', '%d', '%d', '%s');
+        $shown = $wpdb->hide_errors(); // a failure goes in Diagnostics, not on the page
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- writing to this plugin's own audit table; not cacheable
         $ok = $wpdb->insert(self::table(), $entry, $formats);
         if ($ok === false && get_option(self::OPT_DB_VERSION) !== self::DB_VERSION) {
@@ -347,6 +348,7 @@ trait Honeill_UL_Capture
             // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- as above
             $ok = $wpdb->insert(self::table(), $entry, $formats);
         }
+        $wpdb->show_errors($shown);
 
         if ($ok === false) {
             Honeill_UL_Logger::error('insert_failed', __('A change couldn\'t be written to the log.', 'honeill-update-log'), array('event' => $event, 'item' => $entry['item_name'], 'db_error' => $wpdb->last_error));
