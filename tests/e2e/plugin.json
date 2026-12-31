@@ -5,9 +5,18 @@
   "port": 8881,
   "companions": [],
   "screens": [
-    { "name": "Log", "path": "/wp-admin/tools.php?page=honeill-update-log", "allow": ["administrator"] },
-    { "name": "Settings", "path": "/wp-admin/tools.php?page=honeill-update-log&tab=settings", "allow": ["administrator"] },
-    { "name": "Diagnostics", "path": "/wp-admin/tools.php?page=honeill-update-log&tab=diagnostics", "allow": ["administrator"] },
+    { "name": "Log", "path": "/wp-admin/tools.php?page=honeill-update-log", "allow": ["administrator"], "states": [
+      { "name": "filtered to nothing", "path": "/wp-admin/tools.php?page=honeill-update-log&search=nothing-matches-this&type=plugin" },
+      { "name": "page two", "path": "/wp-admin/tools.php?page=honeill-update-log&paged=2" }
+    ] },
+    { "name": "Settings", "path": "/wp-admin/tools.php?page=honeill-update-log&tab=settings", "allow": ["administrator"], "states": [
+      { "name": "after a webhook address was refused", "path": "/wp-admin/tools.php?page=honeill-update-log&tab=settings&honeill_ul_notice=webhook_bad" },
+      { "name": "after a test alert went out on some channels only", "path": "/wp-admin/tools.php?page=honeill-update-log&tab=settings&honeill_ul_notice=test_partial" }
+    ] },
+    { "name": "Diagnostics", "path": "/wp-admin/tools.php?page=honeill-update-log&tab=diagnostics", "allow": ["administrator"], "states": [
+      { "name": "recording everything", "setup": "Honeill_UL_Logger::set_level( Honeill_UL_Logger::DEBUG );", "undo": "Honeill_UL_Logger::set_level( Honeill_UL_Logger::WARNING );" },
+      { "name": "nothing recorded yet", "setup": "Honeill_UL_Logger::clear();", "undo": "Honeill_UL_Logger::error( 'e2e', 'An example of a problem.', array( 'tries' => 2 ) );" }
+    ] },
     { "name": "Help", "path": "/wp-admin/tools.php?page=honeill-update-log&tab=help", "allow": ["administrator"] },
     { "name": "Dashboard widget", "path": "/wp-admin/index.php", "within": "#honeill_ul_recent", "allow": ["administrator"] }
   ],
