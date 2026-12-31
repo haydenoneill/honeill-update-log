@@ -175,10 +175,12 @@ final class Honeill_UL
             KEY user_id (user_id)
         ) {$charset};";
 
+        $shown = $wpdb->hide_errors(); // a refusal goes in the log, not on the page
         dbDelta($sql);
+        $wpdb->show_errors($shown);
         $db_error = $wpdb->last_error; // the question below clears it
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- checking this plugin's own table exists
-        if ($wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($table))) !== $table) {
+        if (!$wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($table)))) { // not compared: a Windows server answers in lower case
             Honeill_UL_Logger::error('table_missing', __('The log table couldn\'t be created, so changes aren\'t being recorded. Your database user may not be allowed to add tables; ask your host.', 'honeill-update-log'), array('db_error' => $db_error));
             return; // try again on the next admin page load
         }

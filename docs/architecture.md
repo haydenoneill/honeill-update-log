@@ -1,6 +1,6 @@
 # HONeill Update Log: architecture
 
-- **Last updated:** 2026-12-28 (version 1.8.4)
+- **Last updated:** 2026-12-31 (version 1.8.5)
 - **Standard:** workspace `docs/wordpress-plugin-standard.md` (naming, layout and help: §8 and workspace ADR 0013)
 - **Public API:** [`README.md`](../README.md)
 
@@ -64,6 +64,7 @@ tests/e2e/                  browser tests on a throwaway WordPress (Playwright)
 | Option | `honeill_ul_notify`, `_notify_emails`, `_notify_webhook`, `_weekly`, `_weekly_since` | Alerts: off, failures or all; recipients; the webhook (a secret, never shown again or logged); weekly summary, and up to when the last one went |
 | Option | `honeill_ul_version`, `_old_table` | The version the one-time upgrade last ran for; set only where the database refused to rename the log's table |
 | Option | `honeill_ul_log_level`, `_log_db`, `_telemetry`, `_telemetry_counts`, `_telemetry_counts_list`, `_telemetry_counts_asked`, `_telemetry_forget`, `_install_id` | The shared logger and telemetry (`_counts_list` is which list of feature counts the site agreed to, `_counts_asked` the newest list it has answered about) |
+| Transient | `honeill_ul_log_refused` | Set for an hour when the database refuses the log's table, so it isn't asked for on every request |
 | Option | `honeill_ul_old_names_day` | The day (a date, nothing else) an action or filter under a name from before 1.7.0 last ran with something attached to it. Written only on a site that shares that feature count |
 | Cron | `honeill_ul_prune` (daily), `_send_alert` (once, with the job as its argument), `_weekly_summary` (once, rebooked each week), `_telemetry_send`, `_telemetry_forget` | |
 

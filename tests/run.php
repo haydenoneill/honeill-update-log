@@ -66,15 +66,19 @@ final class Fake_WPDB
     public $fail = false;
     public $missing = false;
     public function get_charset_collate() { return ''; }
+    public $show_errors = true;
+    public $printed = 0; // how often WordPress would have put an error on the page
+    public function hide_errors() { return $this->show_errors(false); }
+    public function show_errors($show = true) { $was = $this->show_errors; $this->show_errors = $show; return $was; }
     public function esc_like($s) { return $s; }
-    public function get_var($sql) { $this->last_error = ''; return $this->missing ? null : 'wp_honeill_ul_entries'; } // as WordPress does, a query clears the error before it
+    public function get_var($sql) { $this->last_error = ''; return $this->missing ? null : 'WP_honeill_ul_entries'; } // as WordPress does, a query clears the error before it. And the name comes in another case, as a Windows server's can
     /** @var array<int,mixed> What the last query was given, and what it finds. */
     public $given = array();
     public $found = array();
     public function prepare($sql, ...$args) { $this->given = isset($args[0]) && is_array($args[0]) ? $args[0] : $args; return $sql; }
     public function get_results($sql) { return $this->found; }
     public function get_row($sql) { $log = array_filter($this->rows, function ($r) { return $r['table'] === 'wp_honeill_ul_entries'; }); return (object) array('total' => count($log), 'failed' => count(array_filter($log, function ($r) { return empty($r['success']); }))); }
-    public function insert($table, $data) { if ($this->missing && $table === 'wp_honeill_ul_entries') { $this->last_error = "Table 'wp_honeill_ul_entries' doesn't exist"; return false; } if ($this->fail && $table === 'wp_honeill_ul_entries') { $this->last_error = 'Table is full'; return false; } $this->rows[] = array('table' => $table) + $data; $this->insert_id = count($this->rows); return 1; }
+    public function insert($table, $data) { if (($this->missing || $this->fail) && $table === 'wp_honeill_ul_entries') { $this->last_error = $this->missing ? "Table 'wp_honeill_ul_entries' doesn't exist" : 'Table is full'; $this->printed += (int) $this->show_errors; return false; } $this->rows[] = array('table' => $table) + $data; $this->insert_id = count($this->rows); return 1; }
 }
 $GLOBALS['wpdb'] = new Fake_WPDB();
 function register_activation_hook(...$a) {}
@@ -160,6 +164,7 @@ $insert->invoke(null, 'update', 'plugin', 'Broken', 'broken/broken.php', '1', '2
 $GLOBALS['wpdb']->fail = false;
 $diag = array_values(array_filter($GLOBALS['wpdb']->rows, function ($r) { return $r['table'] === 'wp_honeill_ul_log'; }));
 check('a failed write is recorded in Diagnostics, with the database error', array(count($seen), $diag[0]['code'] ?? '', strpos($diag[0]['context'] ?? '', 'Table is full') !== false), array(1, 'insert_failed', true));
+check('and not on the page, where it would spoil another plugin\'s activation', array($GLOBALS['wpdb']->printed, $GLOBALS['wpdb']->show_errors), array(0, true));
 
 // --- A site that has never made its table (on a network, one whose dashboard hasn't been opened): made on its first change. ---
 unset($GLOBALS['options']['honeill_ul_db_version']);
@@ -185,6 +190,11 @@ unset($GLOBALS['dbdelta_error']);
 $GLOBALS['dbdelta'] = 1;
 $diag = array_values(array_filter($GLOBALS['wpdb']->rows, function ($r) { return ($r['code'] ?? '') === 'table_missing'; }));
 check('a table that can\'t be made is recorded with the database error', array(count($diag), strpos($diag[0]['context'] ?? '', 'CREATE command denied') !== false), array(1, true));
+$none = new ReflectionMethod($L, 'none');
+$none->setAccessible(true);
+$refused = $none->invoke(null, 'No events logged yet.');
+$GLOBALS['options']['honeill_ul_db_version'] = '3';
+check('and the log\'s screen says so instead of "no events"', array(strpos($refused, 'couldn\'t be created') !== false, $none->invoke(null, 'No events logged yet.')), array(true, 'No events logged yet.'));
 
 // --- Deactivated, uninstalled and deleted in one request, as WP-CLI does: the table that was just removed is not made again. ---
 unset($GLOBALS['options']['honeill_ul_db_version']);
